@@ -1,0 +1,8 @@
+{
+  "permissions": {
+    "additionalDirectories": [
+      "../aliment-go-private",
+      "../aliment-go-spec-private"
+    ]
+  }
+}

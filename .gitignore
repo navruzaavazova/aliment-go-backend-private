@@ -1,0 +1,18 @@
+# macOS
+.DS_Store
+
+# IDE
+.idea/
+.vscode/
+*.iml
+
+# Python (стек — AG-0058, базовое — сразу)
+.venv/
+__pycache__/
+*.pyc
+
+# Секреты: ключ модели, folder_id и прочие секреты — только из окружения (запрет 1, nfr.md §3)
+.env*
+
+# Личные настройки Claude Code (абсолютные пути и т. п.)
+.claude/settings.local.json

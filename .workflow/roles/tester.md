@@ -33,7 +33,8 @@
 
 ## Автотесты и конвенции проекта
 
-- Команды — `<⏳ AG-0058>`, после неё — из `CLAUDE.md`: тесты, линтер и типы, кодоген моделей.
+- Команды — `CLAUDE.md`, «Стек»: `make check` (ruff, mypy, pytest; нужен `make db`), `make gen` без диффа,
+  `make up` и `/healthz` — живой сервер локально.
 - Обязательные проверки договора:
   - тест соответствия схеме (`spec/contract/`, `spec/docs/api/openapi.yaml`);
   - эталонные векторы сроков `spec/contract/vectors/` и календарь `spec/contract/calendar/` — те же, что у приложения (D88).

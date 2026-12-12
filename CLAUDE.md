@@ -50,7 +50,7 @@ git clone --recurse-submodules https://github.com/navruzaavazova/aliment-go-back
    в задаче стыковки, а не копируется в сервер.
 
 **Где спека — по факту, первое найденное:**
-1. `spec/…` — сабмодуль здесь (подключает AG-0058), инициализированный; пустой — `git submodule update --init`;
+1. `spec/…` — сабмодуль здесь (подключён в AG-0058), инициализированный; пустой — `git submodule update --init`;
 2. `../aliment-go-spec-private/…` — соседний клон: рабочую копию не трогать, читать `origin/<основная ветка>`
    после `fetch` (`git -C … show`), а свою ветку задачи — если задача правит спеку;
 3. `../aliment-go-private/spec/…` — сабмодуль приложения (после AG-0057);
@@ -63,7 +63,7 @@ git clone --recurse-submodules https://github.com/navruzaavazova/aliment-go-back
 - Своего CI у спеки нет, поэтому PR спеки мержится только вместе с PR приложения, который поднимает сабмодуль
   и прогоняет `contract_test` (`spec/docs/backend/spec-repo.md` §6, «Проверки»).
 - Затем в той же задаче указатель `spec/` сдвигается на коммит основной ветки спеки — в приложении всегда,
-  здесь — если сабмодуль уже подключён (до AG-0058 его нет).
+  здесь — тоже (сабмодуль подключён в AG-0058).
 - Смена `contract/VERSION` — отдельный коммит `[AG-XXXX] contract: vX.Y …`.
 
 **Решения и вопросы — в репозитории приложения** (`spec-repo.md` §5): `Dn` — `../aliment-go-private/docs/decisions.md`,
@@ -80,19 +80,33 @@ git clone --recurse-submodules https://github.com/navruzaavazova/aliment-go-back
 
 ## Стек
 
-⏳ **AG-0058**: фреймворк, менеджер зависимостей, тесты, линтер и типы, кодоген моделей, миграции, CI, хостинг
-(⏳ Q104) и СУБД (⏳ Q105). До неё — плейсхолдеры:
+✅ D96 (AG-0058): Python 3.14 + uv, FastAPI + Pydantic v2, PostgreSQL 17 (SQLAlchemy 2 async + psycopg 3,
+миграции Alembic), pytest, ruff, mypy strict, GitHub Actions. Хостинг — Yandex Cloud `ru-central1` (Q104),
+СУБД — PostgreSQL (Q105). Нужны uv и Docker.
 
 ```bash
-<установка>        # ⏳ AG-0058
-<тесты>            # ⏳ AG-0058: тест соответствия схеме, векторы сроков, календарь
-<линтер и типы>    # ⏳ AG-0058
-<кодоген моделей>  # ⏳ AG-0058: из spec/contract/ и spec/docs/api/openapi.yaml
-<миграции>         # ⏳ AG-0058
+git submodule update --init   # spec/ — без него сервер и тесты не стартуют
+make install                  # uv sync --locked
+make env                      # .env из .env.example со случайными локальными ключами
+make db                       # PostgreSQL 17 в Docker; база тестов alimentgo_test — init-скриптом на новом томе
+make check                    # make lint + typecheck + test: ruff, mypy strict, pytest
+make gen                      # модели из spec/contract/ и openapi.yaml; результат коммитится, CI падает на диффе
+make migrate                  # alembic upgrade head по DATABASE_URL
+make up / make down           # весь стек локально: БД, миграции, сервер на :8000 (/healthz, /docs при ENV=local)
 ```
 
+Структура:
+- `src/alimentgo/` — пакет. Компоненты брифа §3 (`auth`, `cases`, `turns`, …) — подпакеты по одному на компонент;
+  `core/` — общее: настройки, HTTP (ошибки, middleware, курсоры), логи и фильтр ПДн, БД, идемпотентность;
+  `contract/models/` — **сгенерировано**, руками не правится; `contract/schemas.py` — реестр JSON Schema спеки.
+- `main.py` — `create_app()`: middleware сквозных правил, роутеры под `/api/v1`.
+- `migrations/` — Alembic; новая сущность — миграция и строка в удалении дела или аккаунта.
+- `tests/support/` — тестовые роуты (`probe.py`), генератор синтетических `facts` с маркерами ПДн по `x-pii`.
+- `compose.yaml` — локально, `compose.dev.yaml` — стенд `dev`; CI — `.github/workflows/ci.yml`
+  (спека — по read-only deploy key в секрете `SPEC_DEPLOY_KEY`).
+
 Окружения — локальное, стенд `dev` (только синтетические данные), `prod` (`nfr.md` §4). Секреты — только
-из окружения (`nfr.md` §3).
+из окружения (`nfr.md` §3): `.env` — только локально, на стенде — хранилище секретов окружения.
 
 ## Запреты
 
@@ -143,7 +157,7 @@ git clone --recurse-submodules https://github.com/navruzaavazova/aliment-go-back
 
 ## Definition of done задачи
 
-- Тесты и линтер зелёные (команды — «Стек», после AG-0058).
+- `make check` зелёный, `make gen` без диффа.
 - Тест соответствия схеме и векторы сроков зелёные на текущем коммите `spec/`.
 - Новое поведение покрыто тестом; новое логирование — тестом на отсутствие значений `x-pii` и ответа q7_1;
   новая сущность входит в удаление.

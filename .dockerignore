@@ -1,0 +1,14 @@
+.git
+spec/.git
+.github
+.workflow
+.claude
+.venv
+.env*
+**/__pycache__
+**/.ruff_cache
+**/.mypy_cache
+**/.pytest_cache
+tests
+tools
+docker

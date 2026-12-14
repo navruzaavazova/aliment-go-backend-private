@@ -1,11 +1,16 @@
 """Спека как сабмодуль (D95), реестр схем договора и сгенерированные модели (D87, D88)."""
 
+import shutil
+from collections.abc import Iterator, Mapping
 from pathlib import Path
+from typing import Any
 
 import pytest
 from pydantic import ValidationError
+from referencing.exceptions import Unresolvable
 
 from alimentgo.contract import models
+from alimentgo.contract.schemas import ContractSchemas
 from alimentgo.core.spec_paths import NOT_INITIALIZED_HINT, SpecNotInitializedError, SpecPaths
 from alimentgo.main import create_app
 from tests.conftest import make_settings
@@ -27,11 +32,50 @@ def test_contract_version_file() -> None:
     assert SpecPaths.at(SPEC_DIR).contract_version()
 
 
-@pytest.mark.parametrize("name", ["Error", "Case", "Turn", "Plan", "Facts", "PlanContent", "Catalog", "QuestionBank"])
-def test_openapi_schemas_resolve(name: str) -> None:
-    """Каждый `$ref` компонента, включая `../../contract/…`, разрешается в реестре."""
-    validator = contract_schemas().schema_validator(name)
-    validator.is_valid({})  # разрешение ссылок происходит при проверке
+def _unresolved_refs(schemas: ContractSchemas) -> list[str]:
+    """Все `$ref` всех документов спеки (`openapi.yaml` и `contract/*.json`), включая вложенные, — через реестр.
+
+    `is_valid({})` для этого не годится: валидатор не заходит в свойства, которых нет в документе.
+    """
+
+    def refs(node: Any, pointer: str) -> Iterator[tuple[str, str]]:
+        if isinstance(node, Mapping):
+            for key, value in node.items():
+                if key == "$ref" and isinstance(value, str):
+                    yield pointer, value
+                else:
+                    yield from refs(value, f"{pointer}/{key}")
+        elif isinstance(node, list):
+            for index, value in enumerate(node):
+                yield from refs(value, f"{pointer}/{index}")
+
+    broken: list[str] = []
+    for uri in schemas.registry:
+        resolver = schemas.registry.resolver(base_uri=uri)
+        for pointer, ref in refs(schemas.registry.contents(uri), ""):
+            try:
+                resolver.lookup(ref)
+            except Unresolvable:
+                broken.append(f"{uri.rsplit('/', 1)[-1]}#{pointer}: {ref}")
+    return broken
+
+
+def test_every_ref_resolves() -> None:
+    """Каждый `$ref` спеки, включая `../../contract/…` и вложенные, разрешается в реестре."""
+    schemas = contract_schemas()
+    assert len(list(schemas.registry)) > 5
+    assert not _unresolved_refs(schemas)
+
+
+def test_broken_nested_ref_is_found(tmp_path: Path) -> None:
+    spec = tmp_path / "spec"
+    shutil.copytree(SPEC_DIR / "contract", spec / "contract")
+    (spec / "docs" / "api").mkdir(parents=True)
+    openapi = (SPEC_DIR / "docs" / "api" / "openapi.yaml").read_text(encoding="utf-8")
+    broken = openapi.replace("$ref: '#/components/schemas/CaseSummary'", "$ref: '#/components/schemas/NoSuchSchema'", 1)
+    assert broken != openapi
+    (spec / "docs" / "api" / "openapi.yaml").write_text(broken, encoding="utf-8")
+    assert [ref for ref in _unresolved_refs(ContractSchemas.load(SpecPaths.at(spec))) if "NoSuchSchema" in ref]
 
 
 @pytest.mark.parametrize("name", ["UpgradeRequired", "Unauthorized", "ValidationError"])

@@ -9,7 +9,7 @@
 
 ## Замечания
 ### Критичные (блокируют)
-- [ ] `src/alimentgo/core/logging/setup.py:55-61` (связано: `core/http/middleware.py:155-156`, `core/db/session.py:26`) —
+- [x] `src/alimentgo/core/logging/setup.py:55-61` (связано: `core/http/middleware.py:155-156`, `core/db/session.py:26`) —
   **текст исключения попадает в лог.** Проверено на живом uvicorn.
   - Что происходит. Записи стандартного `logging` с `exc_info` проходят через `JSONRenderer`, а он сериализует их
     через `repr()`. В лог попадает `"exc_info": ["<class 'RuntimeError'>", "RuntimeError('…текст…')", "<traceback object>"]`.
@@ -29,16 +29,19 @@
   этой ветки нет. На тот же коммит смотрит `ea57fe7` приложения.
   - Это шаг 14 плана, но он же условие мержа.
   - Порядок: пуш спеки → мерж спеки → подъём указателя на коммит `staging` спеки, в приложении и здесь.
+  - **Не исправлено в итерации 1.** Нужны пуш веток `tech/AG-0058` спеки, приложения и бэкенда и мерж спеки —
+    по команде владельца. Сейчас указатель здесь и в приложении стоит на `f0e6831`, коммит ветки задачи спеки.
+    Подробности — `03-dev-notes.md`, «Исправления по ревью/тестам (итерация 1)».
 
 ### Важные
-- [ ] `src/alimentgo/core/idempotency.py:89`, `tests/test_idempotency.py:75-98` — **удаление просроченного ключа внутри
+- [x] `src/alimentgo/core/idempotency.py:89`, `tests/test_idempotency.py:75-98` — **удаление просроченного ключа внутри
   `begin` не покрыто тестом.**
   - Тест сначала зовёт `purge_expired`, потом `begin`, поэтому до строки 89 дело не доходит.
   - Мутация: строка 89 заменена на `pass` — все 6 тестов зелёные.
   - Сценарий. Пока у `purge_expired` нет расписания (стенд `dev` — B0 п. 4), ключ старше 24 ч без этой строки навсегда
     отдаёт старый ресурс.
   - Исправление: до вызова purge добавить шаг «часы +24 ч 01 мин → `begin` → `Fresh`».
-- [ ] `tests/support/facts_factory.py:88-95,142-152`, `tests/test_logging.py:29` — **тест логов не проверяет 9 из 55
+- [x] `tests/support/facts_factory.py:88-95,142-152`, `tests/test_logging.py:29` — **тест логов не проверяет 9 из 55
   полей с `x-pii`.**
   - Маркеров не получают все `*.text` у раскрытий `FollowUpAnswer` — ровно свободный текст из D93:
     - `debtor_profile.sick_leave.text`, `debtor_profile.tax_deductions.text`;
@@ -56,7 +59,7 @@
     - отдельный сэмпл на каждую ветку `oneOf`/`anyOf`;
     - убрать прощение `skipped`;
     - эталон путей — собственный обход схемы в фабрике (`_resolve` с внешними `$ref` там уже есть).
-- [ ] `src/alimentgo/core/logging/pii.py:79,82-83` — **фильтр ПДн решает по пути, а не по типу значения.**
+- [x] `src/alimentgo/core/logging/pii.py:79,82-83` — **фильтр ПДн решает по пути, а не по типу значения.**
   Проверено запуском.
   - Путь с `x-pii: false` пропускает любой скаляр как есть:
     - `{"blocks": "Иванов Иван паспорт 4510 123456"}`;
@@ -72,7 +75,7 @@
   - Отдельно: комментарий `pii.py:49` («true в любом месте — true») неверен. `_resolve_local:31` отдаёт приоритет
     соседнему `x-pii`: `{"$ref": X(x-pii: true), "x-pii": false}` даёт `false`. В текущей схеме таких мест нет,
     но код надо привести к OR по месту ссылки и цели.
-- [ ] `tools/gen_models.py`, `tests/test_spec_and_contract.py:49-61` — **у `TurnRequest` нет стабильного класса,
+- [x] `tools/gen_models.py`, `tests/test_spec_and_contract.py:49-61` — **у `TurnRequest` нет стабильного класса,
   `ModelTurnResult` не генерируется.**
   - Корень `createTurn` — `TurnRequestRef` или `SchemaModel2`, его ветки — `Schema`, `SchemaModel`, `SchemaModel1`.
   - `ModelTurnResult` из `contract/turn_result.schema.json` не генерируется вовсе: в `openapi.yaml` это не компонент.
@@ -85,7 +88,7 @@
       `ModelTurnResult: {$ref: '../../contract/turn_result.schema.json'}`;
     - добавить оба имени в тест корней;
     - имена веток `TurnRequest` — через `title` в спеке (followups §38); в dev-notes описать это честно.
-- [ ] `spec/docs/backend/domain/reference.md:84,95`, `confirmation.md:102`, `nfr.md:115-116` — **спека не согласована
+- [x] `spec/docs/backend/domain/reference.md:84,95`, `confirmation.md:102`, `nfr.md:115-116` — **спека не согласована
   с D96 п. 5** («нераспознанная версия → 426»).
   - Поправлен только README §8.
   - `reference.md:84` прямо говорит: «`426` — только при явной версии ниже минимума». `domain/*` — первый уровень
@@ -93,7 +96,7 @@
   - В D90 п. 5 (`../aliment-go-private/docs/decisions.md:2619`) нет пометки «уточнено D96 п. 5», хотя в реестре так
     принято (D90 ↔ D93).
   - В followups §38, в пункте про описание `UpgradeRequired` для B9 п. 7, дописать «или не распознана».
-- [ ] `src/alimentgo/core/contract_version.py:5,15`, `core/http/middleware.py:107-122` — **очень длинный
+- [x] `src/alimentgo/core/contract_version.py:5,15`, `core/http/middleware.py:107-122` — **очень длинный
   `X-Contract-Version` даёт 500 не по договору.** Проверено запуском.
   - Сценарий. Заголовок из 5000 цифр → `int()` падает на лимите в 4300 цифр с `ValueError`.
   - Ошибка возникает во внешнем middleware, мимо CatchAll. Ответ — plain-text `500 Internal Server Error`, без `Date`
@@ -102,44 +105,44 @@
     в `uvicorn.error` (см. блокер 1).
   - Исправление: ограничить регулярку (например, `\d{1,9}(?:\.\d{1,9}){0,5}`) или ловить `ValueError` → `None`;
     добавить тест.
-- [ ] `.github/workflows/ci.yml:58-64` — **указатель `spec/` проверяется только после мержа.**
+- [x] `.github/workflows/ci.yml:58-64` — **указатель `spec/` проверяется только после мержа.**
   - Проверка «`spec/` — предок `staging` спеки» идёт только на push в `staging`. PR с указателем на ветку задачи
     мержится зелёным, красным становится уже `staging`.
   - Спека по процессу мержится первой, так что к мержу PR бэкенда указатель обязан стоять на `staging` спеки.
   - Исправление: проверять уже на PR или хотя бы выводить `::warning::`.
 
 ### Незначительные
-- [ ] `src/alimentgo/core/http/pagination.py:28-37` — **курсор не валидируется.**
+- [x] `src/alimentgo/core/http/pagination.py:28-37` — **курсор не валидируется.**
   - Курсор — base64 от JSON, клиент может собрать его сам. Валидный курсор с чужим содержимым (`{"x":1}`) →
     `KeyError` в роутере → 500 вместо 422.
   - Исправление: `decode_cursor(cursor, model: type[BaseModel])` с 422 на `ValidationError`. Смысл пустого `?cursor=`
     определить в одном месте.
-- [ ] `src/alimentgo/core/http/errors.py:63-77` — **битый JSON в теле даёт `fields: ["38"]`.** В `fields` попадает
+- [x] `src/alimentgo/core/http/errors.py:63-77` — **битый JSON в теле даёт `fields: ["38"]`.** В `fields` попадает
   позиция символа из `loc=("body", pos)`, а не путь поля. Для `type == "json_invalid"` отдавать `fields: []`.
-- [ ] `src/alimentgo/auth/tokens.py:79-85` — **нет claim типа токена.** Сейчас не стреляет. Но если B2 подпишет
+- [x] `src/alimentgo/auth/tokens.py:79-85` — **нет claim типа токена.** Сейчас не стреляет. Но если B2 подпишет
   refresh-JWT тем же ключом с `sub` и `exp`, refresh пройдёт как access. Дёшево заложить сейчас: `sign` пишет
   `typ: "access"`, `verify` его требует.
-- [ ] `src/alimentgo/core/config.py:22,26,35` — **настройки открыты по умолчанию.**
+- [x] `src/alimentgo/core/config.py:22,26,35` — **настройки открыты по умолчанию.**
   - `ENV` по умолчанию `local`: если на стенде забыть `ENV`, откроются `/docs` и `/openapi.json`.
   - `DATABASE_URL` необязателен и в `dev`/`prod`: `/healthz` зелёный, а всё, что ходит в БД, — 500.
   - `JWT_SIGNING_KID` не сверяется с `JWT_KEYS`.
   - Исправление: `ENV` без значения по умолчанию. В `model_validator` для `dev`/`prod` требовать `DATABASE_URL`
     и `LOG_HASH_KEY` и проверять, что `JWT_SIGNING_KID` есть в `JWT_KEYS`.
-- [ ] `compose.dev.yaml:14`, `compose.yaml:5-7,28-29` — **лишние секреты и открытые порты.**
+- [x] `compose.dev.yaml:14`, `compose.yaml:5-7,28-29` — **лишние секреты и открытые порты.**
   - Контейнер `db` получает всё окружение приложения (`JWT_KEYS`, `LOG_HASH_KEY`, позже всё из Lockbox). Разделить
     на `db.env` и `app.env`; `migrate` — только `DATABASE_URL`.
   - Порты 5432 и 8000 слушают `0.0.0.0`, а у БД пароль `alimentgo`. Лучше `127.0.0.1:`.
-- [ ] `tests/test_spec_and_contract.py:29-33` — **тест «каждый `$ref` разрешается» не спускается во вложенные ссылки.**
+- [x] `tests/test_spec_and_contract.py:29-33` — **тест «каждый `$ref` разрешается» не спускается во вложенные ссылки.**
   `is_valid({})` не заходит в свойства, которых нет в документе. На копии спеки с `Case → $ref: NoSuchSchema` тест
   зелёный. Это ловит кодоген в CI, но заявление теста неверно.
-- [ ] `tests/support/probe.py:21` — **`IDEMPOTENCY_TTL_HOURS` нигде не используется.** `IdempotencyStore`
+- [x] `tests/support/probe.py:21` — **`IDEMPOTENCY_TTL_HOURS` нигде не используется.** `IdempotencyStore`
   не собирается из настроек, probe зашивает 24 ч, и роутеры B3/B5 скопируют это. Дать `app.state.idempotency`
   из `create_app`.
-- [ ] `CLAUDE.md:94`, `Makefile` — **`make migrate` и `make purge` не работают из коробки.** Без экспорта переменных
+- [x] `CLAUDE.md:94`, `Makefile` — **`make migrate` и `make purge` не работают из коробки.** Без экспорта переменных
   они падают: `.env` не читается, а хост в нём — `db`. Проверено.
-- [ ] `pyproject.toml:58` — **mypy strict только на `src/alimentgo`.** `tests/`, `tools/`, `migrations/` типами
+- [x] `pyproject.toml:58` — **mypy strict только на `src/alimentgo`.** `tests/`, `tools/`, `migrations/` типами
   не проверяются.
-- [ ] `.workflow/tasks/AG-0058/03-dev-notes.md` — **неточная формулировка.** «Тест соответствия: модели совпадают
+- [x] `.workflow/tasks/AG-0058/03-dev-notes.md` — **неточная формулировка.** «Тест соответствия: модели совпадают
   со схемами» — со схемами модели сверяет только дифф кодогена в CI. Сам тест проверяет наличие 9 классов
   и один `model_fields_set`.
 

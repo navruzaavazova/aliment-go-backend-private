@@ -8,7 +8,10 @@
 - **1. Спайк кодогена.** Итог:
   - один проход datamodel-code-generator по подготовленной копии `spec/contract/` + `openapi.yaml` работает;
   - компоненты-алиасы `openapi.yaml` (`Facts`, `TurnRequest`, `PlanContent`) переименовываются в `<Имя>Ref`, иначе
-    генератор называет корневые модели `Schema_1`;
+    генератор называет корневые модели `Schema_1`. *Уточнено в итерации 1:* для объектных корней это сработало,
+    для `oneOf`-корня `TurnRequest` — нет: корень `createTurn` получался `TurnRequestRef` или `SchemaModel2`.
+    `ModelTurnResult` не генерировался вовсе, так что критерий спайка «`ModelTurnResult` и `TurnResult` — разные
+    классы» выполнен не был;
   - флаги `--use-title-as-name --collapse-root-models --enum-field-as-literal all` убирают нумерованные `Kind1…`
     и `Status1…`;
   - `Error` сохраняет extra-поля в `detail`; `Facts.model_fields_set` различает «ключа нет» и `null` (merge-patch, D44);
@@ -31,7 +34,9 @@
   - `tools/gen_models.py` → `src/alimentgo/contract/models/` (коммитится, исключён из ruff);
   - `contract/schemas.py`: `referencing.Registry` с file-URI спеки, `schema_validator`, `response_validator`
     по компонентам `openapi.yaml`;
-  - тест соответствия: модели совпадают со схемами, ответы сквозных правил валидируются по `openapi.yaml`.
+  - тест соответствия проверяет, что корневые классы договора есть и `Facts.model_fields_set` различает «ключа нет»
+    и `null`; ответы сквозных правил валидируются по `openapi.yaml`. Со схемами модели сверяет дифф `make gen`
+    в CI, а не этот тест (*уточнено в итерации 1*).
 - **5. HTTP-правила** (`core/http/`):
   - `ApiError` и обработчики: 422 `validation_error` — только пути полей, без значений; 404 и 405 в форме `Error`;
   - `ContractVersionMiddleware`: нет заголовка — пропуск; ниже минимума или не распознан — 426 на любом пути, кроме
@@ -191,3 +196,161 @@
 - **`/healthz` пишется в лог запроса** при каждом healthcheck Docker. На стенде это шум в journald; убрать
   из лога — по решению в задаче стенда.
 - **Описание `UpgradeRequired`** в `openapi.yaml` противоречит D90 п. 5 — followups §38, B9 п. 7.
+
+## Исправления по ревью/тестам (итерация 1)
+Коммиты `de5390e`…`e21311b` (13 шт.), спека — `f0e6831` на ветке `tech/AG-0058`, приложение — `93da812` на ветке
+`tech/AG-0058`. Исправлено 18 замечаний из 19; не исправлен блокер 2 (указатель `spec/`), причина — ниже.
+
+### Исправлено
+- **Блокер 1 — текст исключения в логе** (`de5390e`):
+  - новый `core/logging/exceptions.py`, процессор `strip_exception_text` в `shared`. `shared` — это и цепочка
+    structlog, и `foreign_pre_chain`, так что процессор видит и записи стандартного `logging`;
+  - процессор убирает `exc_info` и `exception` и пишет `exc_type` и `where` (`файл:строка:функция`);
+    `exc_info=True` разворачивается через `sys.exc_info()`;
+  - у записей `logging` сообщение обрезается до первой строки: asyncio кладёт `repr(task)` с текстом исключения
+    в строки после первой;
+  - CatchAll берёт поля из того же `exception_fields`;
+  - у движков приложения и Alembic — `hide_parameters=True`;
+  - тест `test_exception_text_is_not_logged`: `uvicorn.error`, сторонний логгер, structlog с `exc_info=True`
+    и настоящий `loop.call_exception_handler` asyncio. Маркера в логе нет, у каждой записи есть `exc_type` и `where`.
+- **Просроченный ключ в `begin`** (`56aadb8`). Тест идёт по шагам:
+  - ключ просрочен → `begin` без очистки → `Fresh`;
+  - `complete` с другим ресурсом → `Replay` этого ресурса;
+  - +24 ч 01 мин → `purge_expired` возвращает 1, потом 0 → `Fresh`.
+- **Тест логов и фабрика `facts`** (`c00ed6f`):
+  - эталон путей ПДн — собственный обход схемы в фабрике (`pii_paths`: 51 путь плюс q7_1), от `PiiRedactor`
+    не зависит;
+  - `build_all()` строит сэмпл на каждую не-null ветку каждого `oneOf`/`anyOf`, вложенные тоже: 34 сэмпла,
+    1506 маркеров. Прощение `skipped` убрано;
+  - каждый сэмпл валиден по схеме. Каждый путь из `pii_paths` заполнен хотя бы в одном сэмпле;
+    `debtor_profile.sick_leave.text` и `blocks.admin_claim.last_reply.text` проверяются явно;
+  - `test_redactor_agrees_with_reference` сверяет два независимых обхода: фабрики и фильтра.
+- **Фильтр ПДн — по пути и значению** (`c00ed6f`):
+  - пометка пути — OR места `$ref`, цели и комбинаторов (`true` сильнее `false`, `false` сильнее «нет пометки»).
+    Комментарий в коде теперь говорит правду;
+  - на пути `false` скаляр проходит, только если его допускает схема листа:
+    - `enum` и `const` — с точным совпадением типа;
+    - `bool` — только у листа `boolean`, числа — только у `number`/`integer`;
+    - строка — только через `format: date|uuid` или `pattern`; свободная строка скрывается;
+  - незнакомые ключи → `"[pii]"`, `"[pii]#2"`, …; список там, где схема его не ждёт, скрывается целиком;
+  - тесты: невалидные `facts` из ревью и `template_id` числом, незнакомые ключи, OR пометок на временной схеме.
+- **Кодоген** (`5fe1726`):
+  - `tools/gen_models.py`: `EXTRA_COMPONENTS` добавляет во временную копию `openapi.yaml` компонент
+    `ModelTurnResult` → `contract/turn_result.schema.json`. Спека не тронута;
+  - в `<Имя>Ref` переименовываются только алиасы на объектные корни (с `properties`). `oneOf`-корень
+    `TurnRequest` генерируется под своим именем;
+  - тест корней дополнен `TurnRequest` и `ModelTurnResult`;
+  - `test_turn_request_and_model_result_roots`:
+    - `message` и `answers` разбираются в разные ветки `TurnRequest`, а оба поля сразу — ошибка;
+    - по `get_args` в ветках `ModelTurnResult` есть `ModelReadyResult` и нет `ReadyResult`
+      (architecture §7.5).
+- **Спека и D96 п. 5** (`f0e6831`, `93da812`, указатель — `e21311b`):
+  - спека:
+    - `reference.md` §3: нераспознанная версия → `426`;
+    - `confirmation.md`: «ниже минимума или не распознан»;
+    - `nfr.md`: раздел «Совместимость»;
+    - таблицы ошибок восьми `domain/*` (`auth`, `cases`, `documents`, `history`, `plan`, `reference`,
+      `submissions`, `turns`): «или не распознан»;
+  - приложение: D90 п. 5 — «уточнено D96 п. 5»; followups §38 — «или не распознана»;
+  - `spec/` здесь и в приложении поднят на `f0e6831`.
+- **Длинный `X-Contract-Version`** (`0bbe1d4`):
+  - регулярка `\d{1,9}(?:\.\d{1,9}){0,5}`;
+  - тесты: 5000 цифр и 7 компонентов → `None`; заголовок из 5000 цифр → `426` в форме `Error` с `Date`,
+    в логе запроса — `contract_version: "invalid"`.
+- **CI** (`28d42e2`):
+  - отдельный job `spec-pointer` на PR и на push;
+  - работа с deploy key вынесена в `.github/scripts/spec-submodule.sh` (режимы `init` и `pointer`), job `check`
+    использует тот же скрипт.
+- **Курсор** (`1b48fb8`):
+  - `decode_cursor(cursor, model)` разбирает курсор через `model_validate_json(strict=True)`, любая ошибка → `422`
+    с полем `cursor`;
+  - пустой курсор и курсор без значения — первая страница;
+  - тесты: чужой объект, неверный тип, лишний ключ.
+- **Битый JSON в теле** (`1b48fb8`): у `json_invalid` теперь `fields: []`, есть тест.
+- **Тип токена** (`642b194`): `sign` пишет `typ: "access"`, `verify` требует `exp`, `sub` и `typ == "access"`.
+  Тесты: токен без `typ` и с `typ: refresh` → `401`.
+- **Настройки** (`33cfaee`):
+  - `ENV` без значения по умолчанию, `env_ignore_empty=True`;
+  - в `dev` и `prod` обязательны `DATABASE_URL` и `LOG_HASH_KEY`;
+  - `JWT_SIGNING_KID` должен быть в `JWT_KEYS`;
+  - тесты — `tests/test_config.py`.
+- **TTL идемпотентности** (`33cfaee`): `IdempotencyStore.from_settings` и `app.state.idempotency` из `create_app`,
+  зависимость `Idempotency`. `probe` и `purge_expired` берут хранилище из настроек.
+- **Compose** (`d03b032`):
+  - `db` получает только `POSTGRES_*`, `migrate` — только `DATABASE_URL`, `api` — `.env`;
+  - на стенде — `db.env` и `app.env`;
+  - порты на `127.0.0.1`.
+- **`make migrate` и `make purge`** (`d03b032`):
+  - запуск через `uv run --env-file $(ENV_FILE)`;
+  - в `.env.example` `DATABASE_URL` указывает на `localhost`;
+  - `make env` берёт `JWT_KEYS` в одинарные кавычки: на JSON без кавычек парсер uv молча пропускает весь файл.
+    Compose кавычки снимает, `make up` это не задевает;
+  - строка в `CLAUDE.md` обновлена.
+- **Тест `$ref`** (`427b675`):
+  - обходит каждый `$ref` каждого ресурса реестра и разрешает его резолвером, вложенные ссылки тоже;
+  - тест на копии спеки, где вложенная ссылка заменена на `NoSuchSchema`, — битая ссылка находится.
+- **mypy strict** (`0c7ec13`): `files = ["src", "tests", "tools", "migrations"]`, это 51 файл. Найденные ошибки
+  типов исправлены.
+- **Неточная формулировка в dev-notes**: исправлен п. 4 «Тест соответствия». В п. 1 «Спайк» честно дописано,
+  что переименование в `*Ref` не решило `TurnRequest` и `ModelTurnResult`.
+
+### Не исправлено
+- **Блокер 2 — указатель `spec/`.** Нужны пуш и мерж спеки, а пуш делается только по команде владельца.
+  - Сейчас `spec/` здесь и в приложении стоит на `f0e6831` — коммите ветки задачи спеки, которой в `origin` нет.
+  - Порядок:
+    1. пуш веток `tech/AG-0058` спеки, приложения и бэкенда;
+    2. PR;
+    3. мерж спеки;
+    4. подъём указателя на коммит `staging` спеки в приложении и здесь.
+  - До этого новый job `spec-pointer` на PR будет красным — так и задумано.
+
+### Отклонения от рекомендаций ревью
+| Замечание | Что сделано | Почему |
+|---|---|---|
+| Блокер 1: процессор в `shared` и в `foreign_pre_chain` | Один процессор в `shared`; у записей `logging` сообщение обрезается до первой строки | `foreign_pre_chain` и есть `shared`. Обрезка нужна из-за asyncio: текст исключения у него в теле сообщения, а не в `exc_info` |
+| Фильтр: пропускать строки, допустимые схемой листа | Свободные строки на путях `x-pii: false` (`alimony.share`, `enforcement.region`, `property[].description`) теперь скрываются | Схема не может подтвердить, что в свободной строке нет ПДн. Понадобятся в логах — открыть точечно |
+| Спека: `reference.md`, `confirmation.md`, `nfr.md` | Плюс таблицы ошибок восьми `domain/*` | Иначе они противоречили бы D96 п. 5 и §3 `reference.md` |
+| Кодоген: имена веток `TurnRequest` — через `title` в спеке | Ветки по-прежнему `Schema`, `SchemaModel`, `SchemaModel1`; дубли `SchemaModel2` и `Schema_1` (модули `turn_request.py` и `turn_result.py`) остались | `title` — правка договора, это followups §38, а не эта задача. Риск из ревью (`isinstance(x, SchemaModel)` в B5) до §38 остаётся |
+| `make migrate`/`make purge` | В `Makefile` — `ENV_FILE ?= .env` | Для стенда или другого файла окружения |
+| Тест `$ref` | 8 параметризованных тестов заменены двумя (обход и негативный кейс) | Поэтому pytest показывает 133 теста вместо 139. Покрытие не уменьшилось: обходятся все ссылки всех документов |
+
+### Проверка
+- `make check`:
+  - ruff — «All checks passed!», `ruff format --check` — 77 файлов без изменений;
+  - mypy strict — «Success: no issues found in 51 source files»;
+  - pytest — **133 passed, 37 skipped** (векторы `deadline` и `writ_initiation`, B4).
+- `make gen` без диффа, повторный прогон даёт те же байты.
+- Мутации; после каждой исходники восстановлены, тесты её ловят:
+  - `strip_exception_text` убран из `shared`;
+  - убрана обрезка до первой строки;
+  - мутация ревьювера в `idempotency.py:89` (строка → `pass`);
+  - мутация ревьювера с `.text` в фильтре — падают 2 теста;
+  - игнор пометки места `$ref` — 2;
+  - пропуск любой строки;
+  - сохранение незнакомого ключа;
+  - пропуск любого числа;
+  - регулярка версии без ограничений — 3.
+- Живой uvicorn (`--factory`, тестовое приложение в scratchpad):
+  - стрим падает после первого чанка с почтой и маркером в тексте исключения. Запись uvicorn «Exception in ASGI
+    application» содержит только `exc_type` и `where`, маркеров в логе 0;
+  - заголовок из 5000 цифр → `426` в форме `Error`.
+- `make up` с новым compose:
+  - `db` и `api` healthy, `migrate` завершился с кодом 0, порты на `127.0.0.1`;
+  - `/healthz` → 200, `abc` → `426`, `0.2` → `404 not_found`;
+  - в контейнере `migrate` из наших переменных — только `DATABASE_URL`, в `db` — только `POSTGRES_*`;
+  - в логах `api` маркеров нет.
+- `make migrate` и `make purge` с `.env` от свежего `make env` (копия в scratchpad): Alembic отработал,
+  `purge` → `deleted 0`.
+- `docker compose config` валиден для `compose.yaml` и `compose.dev.yaml` (второй — на копии).
+- Проверка предка в CI — локально: `ad9b19f` не предок `origin/staging` спеки (так и ожидалось), `089bfc6` — предок.
+- **Не проверено:**
+  - CI на GitHub: ничего не запушено, секрета `SPEC_DEPLOY_KEY` нет;
+  - `contract_test` приложения на `f0e6831`. Изменились только `docs/backend/*.md`, `contract/` и `openapi.yaml`
+    не тронуты.
+
+### Владельцу и тестировщику
+- **Локальный `.env`, созданный до правки,** не работает с `make migrate` и `make purge`: в `DATABASE_URL` хост `db`,
+  а `JWT_KEYS` без кавычек. Пересоздать: `rm .env && make env`.
+- `make up` пересоздал контейнер `db` с портом на `127.0.0.1`; том сохранён.
+- Два коммита ушли без линтера: `642b194` (`S105` в `tokens.py`) и `d03b032` (длинная строка в `make_env.py`).
+  Исправлено в `33cfaee` и `0c7ec13`, при squash пропадёт.

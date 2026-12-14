@@ -10,7 +10,6 @@
 """
 
 import time
-import traceback
 import uuid
 from datetime import UTC, datetime
 from email.utils import format_datetime
@@ -20,6 +19,7 @@ from starlette.types import ASGIApp, Message, Receive, Scope, Send
 
 from alimentgo.core.contract_version import ContractVersion, is_supported, parse_contract_version
 from alimentgo.core.http.errors import INTERNAL_ERROR, UPGRADE_REQUIRED, ApiError, error_response
+from alimentgo.core.logging.exceptions import exception_fields
 
 CONTRACT_VERSION_HEADER = b"x-contract-version"
 EXEMPT_PATHS = frozenset({"/healthz"})
@@ -146,12 +146,7 @@ class CatchAllMiddleware:
         try:
             await self.app(scope, receive, track)
         except Exception as exc:
-            frame = traceback.extract_tb(exc.__traceback__)[-1] if exc.__traceback__ else None
-            _log.error(
-                "unhandled_exception",
-                exc_type=type(exc).__qualname__,
-                where=f"{frame.filename}:{frame.lineno}:{frame.name}" if frame else None,
-            )
+            _log.error("unhandled_exception", **exception_fields(exc))
             if response_started:
                 raise
             response = error_response(ApiError(500, INTERNAL_ERROR, "Internal server error"))

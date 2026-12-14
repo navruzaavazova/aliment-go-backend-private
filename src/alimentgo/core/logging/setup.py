@@ -1,7 +1,7 @@
-"""structlog → JSON в stdout. Стандартный `logging` (uvicorn, SQLAlchemy) — через тот же рендер.
+"""structlog → JSON в stdout. Стандартный `logging` (uvicorn, SQLAlchemy, asyncio) — через тот же рендер.
 
 Любое событие с ключом `facts` проходит `PiiRedactor`. `compact_facts` — выход `Pseudonymizer` (B10) и по определению
-без ПДн; его проверяет свой тест в B10.
+без ПДн; его проверяет свой тест в B10. Исключение любой записи — только тип и место (`strip_exception_text`).
 """
 
 import logging
@@ -12,6 +12,7 @@ from typing import Any
 import structlog
 from structlog.typing import EventDict, Processor
 
+from alimentgo.core.logging.exceptions import strip_exception_text
 from alimentgo.core.logging.pii import PiiRedactor
 
 FACTS_KEY = "facts"
@@ -44,6 +45,9 @@ def configure_logging(level: str, redactor: PiiRedactor) -> None:
         structlog.stdlib.add_log_level,
         structlog.stdlib.add_logger_name,
         structlog.processors.TimeStamper(fmt="iso", utc=True),
+        # И для событий structlog, и для записей стандартного logging (`foreign_pre_chain`): иначе JSONRenderer
+        # выводит `exc_info` через `repr()` — с текстом исключения.
+        strip_exception_text,
         _pii_processor(redactor),
     ]
     structlog.configure(

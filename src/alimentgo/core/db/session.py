@@ -23,7 +23,8 @@ class Database:
     def from_settings(cls, settings: Settings) -> Database:
         if settings.database_url is None:
             return cls(None, None)
-        engine = create_async_engine(settings.database_url.get_secret_value(), pool_pre_ping=True)
+        # Параметры запроса не попадают в текст исключений SQLAlchemy (`[parameters: …]`): в них ПДн (nfr.md §2).
+        engine = create_async_engine(settings.database_url.get_secret_value(), pool_pre_ping=True, hide_parameters=True)
         return cls(engine, async_sessionmaker(engine, expire_on_commit=False))
 
     def session(self) -> AsyncSession:

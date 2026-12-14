@@ -1,9 +1,12 @@
 """Логи без ПДн (nfr.md §1–2, запреты 2 и 8): ни значений `x-pii`-полей, ни ответа q7_1."""
 
+import asyncio
 import json
+import logging
 
 import httpx
 import pytest
+import structlog
 from jsonschema import Draft202012Validator
 
 from alimentgo.core.logging.pii import REDACTED, PiiRedactor, email_ref
@@ -86,6 +89,41 @@ async def test_request_log_fields(client: httpx.AsyncClient, capfd: pytest.Captu
     assert lines[1]["status"] == 426
     assert lines[1]["contract_version"] == "invalid"
     assert "piimark-query" not in json.dumps(lines, ensure_ascii=False)
+
+
+async def _fail(marker: str) -> None:
+    raise RuntimeError(f"сбой со значением {marker}")
+
+
+@pytest.mark.usefixtures("app")  # create_app настраивает логи
+async def test_exception_text_is_not_logged(capfd: pytest.CaptureFixture[str]) -> None:
+    """Ни записи стандартного logging (uvicorn, asyncio, библиотеки), ни события structlog не выводят текст ошибки."""
+    marker = "piimark-exc-0001"
+    capfd.readouterr()
+    try:
+        raise RuntimeError(f"сбой со значением {marker}")
+    except RuntimeError as exc:
+        logging.getLogger("uvicorn.error").error("Exception in ASGI application", exc_info=exc)
+        logging.getLogger("some.library").exception("ошибка")
+        structlog.get_logger("alimentgo.test").error("failed", exc_info=True)
+    # asyncio пишет repr задачи в текст сообщения: `exception=RuntimeError('…')`.
+    task = asyncio.ensure_future(_fail(marker))
+    await asyncio.gather(task, return_exceptions=True)
+    loop = asyncio.get_running_loop()
+    assert loop.get_exception_handler() is None  # иначе вызов ниже не дойдёт до логгера asyncio
+    loop.call_exception_handler(
+        {"message": "Task exception was never retrieved", "exception": task.exception(), "future": task}
+    )
+
+    captured = capfd.readouterr().out
+    assert marker not in captured
+    lines = _log_lines(captured)
+    assert len(lines) == 4
+    for line in lines:
+        assert line["exc_type"] == "RuntimeError"
+        assert str(line["where"]).endswith(("test_exception_text_is_not_logged", "_fail"))
+        assert "exc_info" not in line
+    assert lines[3] == {**lines[3], "logger": "asyncio", "event": "Task exception was never retrieved"}
 
 
 def test_email_ref_is_stable_and_opaque() -> None:

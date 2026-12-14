@@ -149,7 +149,7 @@ async def test_logs_have_no_pii(
 async def test_request_log_fields(client: httpx.AsyncClient, capfd: pytest.CaptureFixture[str]) -> None:
     capfd.readouterr()
     await client.get("/probe/ok", params={"q": "piimark-query"}, headers={"X-Contract-Version": "0.2"})
-    await client.get("/probe/ok", headers={"X-Contract-Version": "Иванов".encode()})
+    await client.get("/probe/ok", headers={b"X-Contract-Version": "Иванов".encode()})
     lines = [line for line in _log_lines(capfd.readouterr().out) if line["event"] == "request"]
     assert set(lines[0]) == {
         "event", "level", "logger", "timestamp", "request_id",

@@ -55,7 +55,8 @@ ignore = [
 python_version = "3.14"
 strict = true
 mypy_path = "src"
-packages = ["alimentgo"]
+# Код сервера, тесты, кодоген и миграции — все под strict: тесты B1+ и миграции растут вместе с кодом.
+files = ["src", "tests", "tools", "migrations"]
 plugins = ["pydantic.mypy"]
 
 [[tool.mypy.overrides]]

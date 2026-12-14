@@ -15,7 +15,8 @@ def main() -> None:
         return
     kid = "local-1"
     generated = {
-        # JSON — в одинарных кавычках: без них парсер .env в uv (--env-file) пропускает весь файл, compose кавычки снимает.
+        # JSON — в одинарных кавычках: без них парсер .env в uv (--env-file) пропускает весь файл;
+        # compose кавычки снимает.
         "JWT_KEYS": "'" + json.dumps({kid: base64.b64encode(secrets.token_bytes(32)).decode()}) + "'",
         "JWT_SIGNING_KID": kid,
         "LOG_HASH_KEY": secrets.token_hex(32),

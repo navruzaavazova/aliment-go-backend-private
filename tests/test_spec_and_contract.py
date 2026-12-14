@@ -3,7 +3,7 @@
 import shutil
 from collections.abc import Iterator, Mapping
 from pathlib import Path
-from typing import Any
+from typing import Any, get_args
 
 import pytest
 from pydantic import ValidationError
@@ -118,5 +118,8 @@ def test_turn_request_and_model_result_roots() -> None:
     with pytest.raises(ValidationError):
         models.TurnRequest.model_validate({"message": "м" * 40, "answers": []})
     # Ответ модели и итог хода — разные схемы (architecture §7.5): `ModelReadyResult` ≠ `ReadyResult`.
-    assert models.ModelTurnResult is not models.TurnResult
-    assert models.ModelReadyResult is not models.ReadyResult
+    model_branches = get_args(models.ModelTurnResult.model_fields["root"].annotation)
+    result_branches = get_args(models.TurnResult.model_fields["root"].annotation)
+    assert models.ModelReadyResult in model_branches
+    assert models.ReadyResult in result_branches
+    assert models.ReadyResult not in model_branches

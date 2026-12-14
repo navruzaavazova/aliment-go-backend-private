@@ -14,9 +14,16 @@ config = context.config
 # configure_logger=False и не трогает настройку логов приложения.
 if config.config_file_name and config.attributes.get("configure_logger", True):
     fileConfig(config.config_file_name, disable_existing_loggers=False)
-url = config.get_main_option("sqlalchemy.url") or os.environ.get("DATABASE_URL")
-if not url:
-    raise RuntimeError("DATABASE_URL не задан")
+
+
+def _database_url() -> str:
+    url = config.get_main_option("sqlalchemy.url") or os.environ.get("DATABASE_URL")
+    if not url:
+        raise RuntimeError("DATABASE_URL не задан")
+    return url
+
+
+url = _database_url()
 
 
 def run_migrations_offline() -> None:

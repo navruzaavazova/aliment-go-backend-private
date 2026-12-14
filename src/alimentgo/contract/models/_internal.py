@@ -304,6 +304,17 @@ class FactsPatch(BaseModel):
     """
 
 
+class BlockId(RootModel[str]):
+    root: Annotated[
+        str,
+        Field(
+            description="Id спецблока — `QuestionBank.blocks[].id`, латиница `snake_case` (AG-0036, D74). Незнакомый клиенту id (банк в кэше старше плана) — блок не показывается.\n",
+            examples=["koap_5_35_1"],
+            pattern="^[a-z][a-z0-9_]*$",
+        ),
+    ]
+
+
 class FollowUpAnswer2(BaseModel):
     """
     Ответ «да / нет / не знаю» с раскрытием под вариантом `QuestionFollowUp.on_value` (AG-0027, D66). Форма — по виду раскрытия, ровно один ключ кроме `status`: `period` — `year_period` (`YearPeriod`) и `month_period` (`MonthPeriod`); `date` — дата; `text` — свободный текст (AG-0036, D74). Раскрытие не `null` только при `status` = `on_value`; поле необязательное внутри раскрытия — `null` и при нём. Поле `facts` с этим объектом заполнено, когда `status` не `null` (architecture §7.7).
@@ -470,15 +481,31 @@ class Gist(RootModel[str | None]):
     ]
 
 
-class BlockId(RootModel[str]):
-    root: Annotated[
-        str,
+class NeedInfoResult(BaseModel):
+    status: Literal["need_info"]
+    gist: Annotated[
+        str | None,
         Field(
-            description="Id спецблока — `QuestionBank.blocks[].id`, латиница `snake_case` (AG-0036, D74). Незнакомый клиенту id (банк в кэше старше плана) — блок не показывается.\n",
-            examples=["koap_5_35_1"],
-            pattern="^[a-z][a-z0-9_]*$",
+            description="Суть хода без имён, ≤ 80 символов — строка ленты и S10 (AG-0033, D72). Свободный текст модели (запрет 3): в .docx не попадает. Проверку на ПДн делает бэкенд; не прошла — `null`, повторно модель не зовём. По правилу имён нет, но гарантии нет (⏳ Q22) — в модель и prod-логи не уходит.\n",
+            max_length=80,
         ),
     ]
+    round: Annotated[int, Field(ge=1, le=3)]
+    questions: Annotated[
+        list[QuestionId],
+        Field(
+            description="Id вопросов банка; текст и варианты — `/question-bank`. Без `block_id` — не больше четырёх (D8), с `block_id` — только вопросы этого блока, не больше шести (AG-0036).\n",
+            max_length=6,
+            min_length=1,
+        ),
+    ]
+    reason: str
+    block_id: Annotated[
+        BlockId | None,
+        Field(
+            description="Вопросы спецблока — S7 в шапке пишет «{Блок} · вопросы» вместо «Уточнение N из 3»; ответ на них — ход с `block_id` (AG-0036, D74). Нет ключа или `null` — обычный раунд. Модель ставит его сама, когда включает блок по правилам, или повторяет `block_id` хода блока; из банка — проверяет валидатор (architecture §7.7).\n"
+        ),
+    ] = None
 
 
 class StopResult(BaseModel):
@@ -727,6 +754,96 @@ class StepLink(
             description="Сайт инструкции шага (AG-0036, D74). Адреса — у приложения (`PlanLinks`), список — из правил клиента (`rules/v2/special_blocks.md`): `fssp_osp_search` — поиск ОСП на сайте ФССП; `fssp_ip_database` — банк данных исполнительных производств; `rosim_regional` — сайты ТУ Росимущества; `torgi_gov_lots` — реестр лотов torgi.gov.ru; `alimony_indexation_calc` — калькулятор индексации твёрдой суммы; `rosstat_salaries` — таблица Росстата по СЗП; `penalty_calc` — калькулятор неустойки; `fssp_wanted_search` — реестр розыска ФССП (AG-0047, D82); `admin_claim_guide` — PDF клиента «инструкция по иску» (правило 4 «Административного иска», К-6): не сайт, а строка `GuideFileRow` в шаге, файл — `GET /api/v1/guides/admin_claim` (AG-0047, D83). Незнакомый id клиент пропускает.\n"
         ),
     ]
+
+
+class PlanDocument(BaseModel):
+    template_id: Annotated[
+        str,
+        Field(
+            description="Внутренний id документа каталога — префикс типа и `snake_case` (D18).",
+            examples=["complaint_osp_head"],
+            pattern="^(req|pet|complaint|claim|notice)_[a-z0-9_]+$",
+        ),
+    ]
+    required: bool
+    condition: str | None
+
+
+class PlanWarning(BaseModel):
+    code: Annotated[
+        str,
+        Field(
+            description="Из перечня кодов (architecture §7.7 п. 2). У предупреждений шага (`steps[].warnings`) — `lawyer_required` (плашка «Нужна помощь юриста» у искового шага) и `state_fee` (госпошлина), AG-0036, D74. Код строкой: незнакомый клиент показывает нейтрально по `text`. Код из `QuestionBank.blocks[].notes` (AG-0047, D82: `calc_complex`, `admin_claim_state_fee`, `admin_claim_lawyer`, `pretrial_not_passed`) — фиксированная плашка: заголовок, текст и тон — из банка, `text` модели не показывается и может быть пустым. У предупреждений блока (`blocks[].warnings`) — только коды из `notes` блока (AG-0047, D83).\n",
+            examples=[
+                "no_gosuslugi",
+                "lawyer_recommended",
+                "lawyer_required",
+                "state_fee",
+                "calc_complex",
+            ],
+        ),
+    ]
+    text: Annotated[
+        str,
+        Field(
+            description="Свободный текст модели (D6). У кода из `notes` банка — пустая строка: текст плашки — клиента из банка (AG-0047, D82).\n"
+        ),
+    ]
+
+
+class Deadline(BaseModel):
+    """
+    Срок — правило клиента 🔒; дни считает код, а не модель (D13).
+    """
+
+    kind: Annotated[
+        Literal["working_days", "calendar_days", "months"],
+        Field(
+            description="`calendar_days` — «10 суток» из architecture §6; `months` — «1 месяц» (ст. 85 ФЗ-229, «Арест»): то же число через `value` месяцев, такого числа нет — последний день месяца, день нерабочий — следующий рабочий (ст. 16 ФЗ-229, ⏳ Q103; AG-0054, D89)."
+        ),
+    ]
+    value: Annotated[int, Field(ge=1)]
+    from_: Annotated[
+        Literal[
+            "delivery",
+            "refusal",
+            "writ_received",
+            "last_reply",
+            "arrest_imposed",
+            "appraisal_done",
+            "ruling_received",
+        ],
+        Field(
+            alias="from",
+            description="`delivery` — штамп ОСП или вручение почтой; `refusal` — получение отказа: от `response_at` подачи, то есть от даты получения ответа (копии) взыскателем, а не от даты документа (architecture §6; «10 суток со дня вручения копии» по 5.35.1 КоАП — AG-0054, D89); `writ_received` — получение листа ОСП, отсчёт от `facts.enforcement.writ_received_at` при `writ_sent: true` (лист не направлен — срока нет), `submission_template_id` не используется (срок возбуждения, AG-0034, D73); `last_reply` — получение последнего ответа пристава, отсчёт от `facts.blocks.admin_claim.last_reply.date` при `status: yes` (q22_3, К-12; срок административного иска, AG-0047, D83), `submission_template_id` не используется; `status: no` («бездействие») или даты нет — срока нет, на экране относительный. `arrest_imposed`, `appraisal_done` — наложение ареста и оценка по опроснику «Ареста»: `facts.blocks.arrest_sale.arrest_imposed.date` и `.appraisal_done.date` (q12_7, q12_8; сроки жалоб по ст. 85 и ч. 6 ст. 87 ФЗ-229); `ruling_received` — получение нового определения по КоАП: `facts.blocks.koap_5_35_1.ruling_received.date` (q15_3, «Получил определение» в конце Пути Б) — AG-0054, D89. У них отсчёт — только при `status: yes`, `submission_template_id` не используется; иначе срока нет, на экране относительный. Незнакомое значение клиент читает как `unknown` и показывает срок относительным (D15).\n",
+        ),
+    ]
+    submission_template_id: Annotated[
+        TemplateId | None,
+        Field(
+            description="Подача, от которой идёт отсчёт (`facts.submissions[].template_id`, из каталога — проверяет валидатор). По её `delivered_at` (или `response_at` при `from: refusal`) клиент считает дату (architecture §6). `null` — подачи ещё нет, срок на экране относительный. Поле необязательное: нет ключа — то же, что `null`. Дат модель не видит (D13). Добавлено в AG-0015 (D54).\n"
+        ),
+    ] = None
+
+
+class StepAlternative(BaseModel):
+    """
+    Вариант «или» внутри шага — свободный текст модели той же категории, что `steps[].title` / `body` (D6, D74).
+    """
+
+    title: str
+    body: Annotated[str, Field(max_length=600)]
+    documents: list[TemplateId]
+
+
+class StepCondition(BaseModel):
+    text: str
+    depends_on_step: Annotated[
+        int | None,
+        Field(
+            description="`n` шага, ответ на документ которого запускает эту ветку. По первому документу того шага S8 показывает «Пришёл ответ»: подача есть — её правка (S4.5b), нет — S9 документа для отметки. Шага нет или у него нет документа из каталога — кнопки нет (AG-0034, D73).\n"
+        ),
+    ] = None
 
 
 class Bank(BaseModel):
@@ -990,96 +1107,6 @@ class BailiffReaction(
 
 class YesNoUnknown(RootModel[Literal["yes", "no", "unknown"] | None]):
     root: Literal["yes", "no", "unknown"] | None
-
-
-class PlanDocument(BaseModel):
-    template_id: Annotated[
-        str,
-        Field(
-            description="Внутренний id документа каталога — префикс типа и `snake_case` (D18).",
-            examples=["complaint_osp_head"],
-            pattern="^(req|pet|complaint|claim|notice)_[a-z0-9_]+$",
-        ),
-    ]
-    required: bool
-    condition: str | None
-
-
-class PlanWarning(BaseModel):
-    code: Annotated[
-        str,
-        Field(
-            description="Из перечня кодов (architecture §7.7 п. 2). У предупреждений шага (`steps[].warnings`) — `lawyer_required` (плашка «Нужна помощь юриста» у искового шага) и `state_fee` (госпошлина), AG-0036, D74. Код строкой: незнакомый клиент показывает нейтрально по `text`. Код из `QuestionBank.blocks[].notes` (AG-0047, D82: `calc_complex`, `admin_claim_state_fee`, `admin_claim_lawyer`, `pretrial_not_passed`) — фиксированная плашка: заголовок, текст и тон — из банка, `text` модели не показывается и может быть пустым. У предупреждений блока (`blocks[].warnings`) — только коды из `notes` блока (AG-0047, D83).\n",
-            examples=[
-                "no_gosuslugi",
-                "lawyer_recommended",
-                "lawyer_required",
-                "state_fee",
-                "calc_complex",
-            ],
-        ),
-    ]
-    text: Annotated[
-        str,
-        Field(
-            description="Свободный текст модели (D6). У кода из `notes` банка — пустая строка: текст плашки — клиента из банка (AG-0047, D82).\n"
-        ),
-    ]
-
-
-class Deadline(BaseModel):
-    """
-    Срок — правило клиента 🔒; дни считает код, а не модель (D13).
-    """
-
-    kind: Annotated[
-        Literal["working_days", "calendar_days", "months"],
-        Field(
-            description="`calendar_days` — «10 суток» из architecture §6; `months` — «1 месяц» (ст. 85 ФЗ-229, «Арест»): то же число через `value` месяцев, такого числа нет — последний день месяца, день нерабочий — следующий рабочий (ст. 16 ФЗ-229, ⏳ Q103; AG-0054, D89)."
-        ),
-    ]
-    value: Annotated[int, Field(ge=1)]
-    from_: Annotated[
-        Literal[
-            "delivery",
-            "refusal",
-            "writ_received",
-            "last_reply",
-            "arrest_imposed",
-            "appraisal_done",
-            "ruling_received",
-        ],
-        Field(
-            alias="from",
-            description="`delivery` — штамп ОСП или вручение почтой; `refusal` — получение отказа: от `response_at` подачи, то есть от даты получения ответа (копии) взыскателем, а не от даты документа (architecture §6; «10 суток со дня вручения копии» по 5.35.1 КоАП — AG-0054, D89); `writ_received` — получение листа ОСП, отсчёт от `facts.enforcement.writ_received_at` при `writ_sent: true` (лист не направлен — срока нет), `submission_template_id` не используется (срок возбуждения, AG-0034, D73); `last_reply` — получение последнего ответа пристава, отсчёт от `facts.blocks.admin_claim.last_reply.date` при `status: yes` (q22_3, К-12; срок административного иска, AG-0047, D83), `submission_template_id` не используется; `status: no` («бездействие») или даты нет — срока нет, на экране относительный. `arrest_imposed`, `appraisal_done` — наложение ареста и оценка по опроснику «Ареста»: `facts.blocks.arrest_sale.arrest_imposed.date` и `.appraisal_done.date` (q12_7, q12_8; сроки жалоб по ст. 85 и ч. 6 ст. 87 ФЗ-229); `ruling_received` — получение нового определения по КоАП: `facts.blocks.koap_5_35_1.ruling_received.date` (q15_3, «Получил определение» в конце Пути Б) — AG-0054, D89. У них отсчёт — только при `status: yes`, `submission_template_id` не используется; иначе срока нет, на экране относительный. Незнакомое значение клиент читает как `unknown` и показывает срок относительным (D15).\n",
-        ),
-    ]
-    submission_template_id: Annotated[
-        TemplateId | None,
-        Field(
-            description="Подача, от которой идёт отсчёт (`facts.submissions[].template_id`, из каталога — проверяет валидатор). По её `delivered_at` (или `response_at` при `from: refusal`) клиент считает дату (architecture §6). `null` — подачи ещё нет, срок на экране относительный. Поле необязательное: нет ключа — то же, что `null`. Дат модель не видит (D13). Добавлено в AG-0015 (D54).\n"
-        ),
-    ] = None
-
-
-class StepAlternative(BaseModel):
-    """
-    Вариант «или» внутри шага — свободный текст модели той же категории, что `steps[].title` / `body` (D6, D74).
-    """
-
-    title: str
-    body: Annotated[str, Field(max_length=600)]
-    documents: list[TemplateId]
-
-
-class StepCondition(BaseModel):
-    text: str
-    depends_on_step: Annotated[
-        int | None,
-        Field(
-            description="`n` шага, ответ на документ которого запускает эту ветку. По первому документу того шага S8 показывает «Пришёл ответ»: подача есть — её правка (S4.5b), нет — S9 документа для отметки. Шага нет или у него нет документа из каталога — кнопки нет (AG-0034, D73).\n"
-        ),
-    ] = None
 
 
 class SubmissionTrack(BaseModel):
@@ -1349,33 +1376,6 @@ class DocumentsPreparedRequest(BaseModel):
     ]
 
 
-class NeedInfoResult(BaseModel):
-    status: Literal["need_info"]
-    gist: Annotated[
-        str | None,
-        Field(
-            description="Суть хода без имён, ≤ 80 символов — строка ленты и S10 (AG-0033, D72). Свободный текст модели (запрет 3): в .docx не попадает. Проверку на ПДн делает бэкенд; не прошла — `null`, повторно модель не зовём. По правилу имён нет, но гарантии нет (⏳ Q22) — в модель и prod-логи не уходит.\n",
-            max_length=80,
-        ),
-    ]
-    round: Annotated[int, Field(ge=1, le=3)]
-    questions: Annotated[
-        list[QuestionId],
-        Field(
-            description="Id вопросов банка; текст и варианты — `/question-bank`. Без `block_id` — не больше четырёх (D8), с `block_id` — только вопросы этого блока, не больше шести (AG-0036).\n",
-            max_length=6,
-            min_length=1,
-        ),
-    ]
-    reason: str
-    block_id: Annotated[
-        BlockId | None,
-        Field(
-            description="Вопросы спецблока — S7 в шапке пишет «{Блок} · вопросы» вместо «Уточнение N из 3»; ответ на них — ход с `block_id` (AG-0036, D74). Нет ключа или `null` — обычный раунд. Модель ставит его сама, когда включает блок по правилам, или повторяет `block_id` хода блока; из банка — проверяет валидатор (architecture §7.7).\n"
-        ),
-    ] = None
-
-
 class Document(BaseModel):
     id: UUID
     case_id: UUID
@@ -1579,6 +1579,135 @@ class BlockInstruction(BaseModel):
         | None,
         Field(
             description="Сайт инструкции — кнопка «Открыть сайт …» внизу шита; у плашки — к сайтам шага. Незнакомый id — без кнопки."
+        ),
+    ] = None
+
+
+class PlanBlock(BaseModel):
+    block_id: Annotated[
+        str,
+        Field(
+            description="Id спецблока — `QuestionBank.blocks[].id`, латиница `snake_case` (AG-0036, D74). Незнакомый клиенту id (банк в кэше старше плана) — блок не показывается.\n",
+            examples=["koap_5_35_1"],
+            pattern="^[a-z][a-z0-9_]*$",
+        ),
+    ]
+    state: Annotated[
+        Literal["in_plan", "closed"],
+        Field(
+            description="Незнакомое значение клиент читает как `unknown` и показывает блок «не начат» (D15).\n"
+        ),
+    ]
+    reason_code: Annotated[
+        str | None,
+        Field(
+            description="Только при `closed`: код из `QuestionBank.blocks[].closed_reasons` этого блока — причину на S8 пишет текст клиента из банка, а не модель (запрет 3). Код вне банка отбрасывает валидатор; при `in_plan` — `null`.\n",
+            examples=["no_grounds"],
+        ),
+    ]
+    warnings: Annotated[
+        list[PlanWarning] | None,
+        Field(
+            description='Предупреждения блока — вверху его раздела на S8, над первым шагом (AG-0047, D83). Код — из `QuestionBank.blocks[].notes` этого блока, `text: ""`: заголовок и текст — клиента из банка (D82). Сейчас один код — `pretrial_not_passed` у `admin_claim` при `blocks.admin_claim.appeal_levels` ∈ `none` | `osp_only` (правило 1, К-10). Код вне `notes` блока отбрасывает валидатор; только при `in_plan`. Кода нет в банке клиента и текст пустой — предупреждения нет. Нет ключа — пусто.\n'
+        ),
+    ] = None
+
+
+class PlanStep(BaseModel):
+    n: Annotated[int, Field(ge=1)]
+    kind: Literal["action", "document", "wait", "check"]
+    phase: Annotated[
+        Literal["now", "later", "if"],
+        Field(
+            description="Фаза шага: `now` — сейчас, `later` — потом, `if` — по условию. Ставит модель по правилам клиента; `if` ⇔ `condition` не `null` — проверяет валидатор (architecture §7.7). Добавлено в AG-0015 (D54). С AG-0034 S8 по `phase` не группирует — шаги идут подряд по `n`, ветка видна по `condition` (D73, Q37 закрыт); поле остаётся для модели и валидатора.\n"
+        ),
+    ]
+    title: str
+    body: Annotated[str, Field(max_length=600)]
+    documents: list[TemplateId]
+    overdue_documents: Annotated[
+        list[TemplateId] | None,
+        Field(
+            description="Документы, которые S8 показывает в шаге только при прошедшем сроке шага — посчитанная дата `deadline` раньше сегодняшней (AG-0047, D83): ходатайство о восстановлении срока у иска (правило 2 «Административного иска»). Подаются вместе с документами шага, а не отдельным шагом. Срок не посчитан или не прошёл — их нет на экране и в «Скачать все». Тоже входят в `Plan.documents` и `missing_fields`: показ без нового хода, `missing_fields` бэкенд считает заранее. Из каталога и только у шага с `deadline` — проверяет валидатор. Нет ключа — пусто.\n"
+        ),
+    ] = None
+    condition: StepCondition | None
+    deadline: Deadline | None
+    howto_id: Annotated[
+        str | None,
+        Field(
+            description="Инструкция клиента в шаге — id из `QuestionBank.blocks[].instructions` (сначала блок шага, затем весь банк; AG-0047, D82). Вид задаёт инструкция: без `steps` — плашка с текстом в шаге, со `steps` — кнопка «{title}» и шит. Тексты — из банка, модель их не пишет (запрет 3). Вне банка — отбрасывает валидатор; клиенту незнакомый — шаг без инструкции. Нет ключа — `null`.\n",
+            examples=["lot_search"],
+        ),
+    ] = None
+    block_id: Annotated[
+        BlockId | None,
+        Field(
+            description="Шаг спецблока — метка с названием блока на S8; у базовых шагов `null` (AG-0036, D74). Из банка и из `blocks[]` плана со `state: in_plan` — проверяет валидатор. Нет ключа — `null`: старые версии плана. Шаги блока вливаются в общий список `steps` по `n`.\n"
+        ),
+    ] = None
+    warnings: Annotated[
+        list[PlanWarning] | None,
+        Field(
+            description="Предупреждения внутри шага — коды `lawyer_required`, `state_fee` (AG-0036, D74). Нет ключа — пусто.\n"
+        ),
+    ] = None
+    checklist_id: Annotated[
+        str | None,
+        Field(
+            description="Чек-лист только для чтения — id из `QuestionBank.blocks[].checklists` блока шага (`block_id`); пункты — тексты клиента из банка, модель их не пишет (AG-0036, D74). Вне банка — отбрасывает валидатор.\n",
+            examples=["deal_evidence"],
+        ),
+    ] = None
+    links: Annotated[
+        list[
+            Literal[
+                "fssp_osp_search",
+                "fssp_ip_database",
+                "rosim_regional",
+                "torgi_gov_lots",
+                "alimony_indexation_calc",
+                "rosstat_salaries",
+                "penalty_calc",
+                "fssp_wanted_search",
+                "admin_claim_guide",
+            ]
+        ]
+        | None,
+        Field(
+            description="Сайты для инструкции шага — «Открыть сайт», не больше двух. Только id: адреса зашиты в приложении (`PlanLinks`, как `IntakeLinks` и `DocumentLinks`). Незнакомый id клиент пропускает (AG-0036, D74). Нет ключа — пусто.\n",
+            max_length=2,
+        ),
+    ] = None
+    go_to_block: Annotated[
+        BlockId | None,
+        Field(
+            description="Шаг перехода «Перейти к блоку …» — S7 вопросов этого блока, ход с `block_id` (157 УК → 5.35.1, «Расчёт верный» → «Неустойка»). Из банка — проверяет валидатор; незнакомый клиенту — шаг без кнопки (AG-0036, D74).\n"
+        ),
+    ] = None
+    switch_status: Annotated[
+        Literal["not_opened"] | None,
+        Field(
+            description="Смена статуса производства дела с S8 — действие «Изменить статус на «Не возбуждено»» в слоте `action` шага (К-35 в, AG-0048, D84): шаг «Заявление о возбуждении производства по дубликату», когда лист потеряли приставы. Только `not_opened` и только при `facts.enforcement.status: closed` — иначе `null`, проверяет валидатор. Приложение показывает диалог смены статуса и открывает анкету дела на шаге 1; запись — одним `patchCaseFacts` в конце анкеты. Незнакомое клиенту значение — шаг без действия. В архиве и в прежней версии плана действия нет. Нет ключа — `null`.\n"
+        ),
+    ] = None
+    alternatives: Annotated[
+        list[StepAlternative] | None,
+        Field(
+            description="Выбор пути — один шаг с двумя вариантами «или» («Административный иск ИЛИ иск об определении задолженности»). Пусто — шаг без выбора; иначе ровно два — проверяет валидатор. Документы вариантов тоже в `documents` плана (AG-0036, D74). Нет ключа — пусто.\n",
+            max_length=2,
+        ),
+    ] = None
+    ask: Annotated[
+        list[QuestionId] | None,
+        Field(
+            description="Шаг-отметка «по кнопке» (AG-0054, D89): кнопка шага открывает S7 блока шага (`block_id`) с этими вопросами и зависимыми от них по `show_if` — отвеченные задаются заново с прежними ответами; ответ — ход блока `{block_id, answers}`, вопросы набора, скрытые `show_if`, уходят `null`. Только вопросы банка блока шага с `ask_when: on_demand` — проверяет валидатор. «Отметьте, что пришло» в 157 УК, «Проверьте, что сделал пристав» в «Аресте», «Получил определение» в 5.35.1 КоАП. В архиве и в завершённом деле кнопки нет; незнакомые клиенту id S7 пропускает. Нет ключа — пусто.\n"
+        ),
+    ] = None
+    not_before: Annotated[
+        Deadline | None,
+        Field(
+            description="Когда по закону можно жаловаться (AG-0054, D89): жалоба доступна сразу, а пока посчитанная дата не прошла (сегодня — не позже неё), на шаге плашка `not_expired_yet` из `QuestionBank.blocks[].notes` блока шага (ответ клиента 7в, ⏳ Q102). Дата не посчитана — плашки нет. Срок шага, бейдж и «ближайший срок» не меняет. Жалобы «Ареста» по ст. 80, 85, 87 ФЗ-229. Нет ключа — `null`.\n"
         ),
     ] = None
 
@@ -2096,135 +2225,6 @@ class Blocks(BaseModel):
     ] = None
 
 
-class PlanBlock(BaseModel):
-    block_id: Annotated[
-        str,
-        Field(
-            description="Id спецблока — `QuestionBank.blocks[].id`, латиница `snake_case` (AG-0036, D74). Незнакомый клиенту id (банк в кэше старше плана) — блок не показывается.\n",
-            examples=["koap_5_35_1"],
-            pattern="^[a-z][a-z0-9_]*$",
-        ),
-    ]
-    state: Annotated[
-        Literal["in_plan", "closed"],
-        Field(
-            description="Незнакомое значение клиент читает как `unknown` и показывает блок «не начат» (D15).\n"
-        ),
-    ]
-    reason_code: Annotated[
-        str | None,
-        Field(
-            description="Только при `closed`: код из `QuestionBank.blocks[].closed_reasons` этого блока — причину на S8 пишет текст клиента из банка, а не модель (запрет 3). Код вне банка отбрасывает валидатор; при `in_plan` — `null`.\n",
-            examples=["no_grounds"],
-        ),
-    ]
-    warnings: Annotated[
-        list[PlanWarning] | None,
-        Field(
-            description='Предупреждения блока — вверху его раздела на S8, над первым шагом (AG-0047, D83). Код — из `QuestionBank.blocks[].notes` этого блока, `text: ""`: заголовок и текст — клиента из банка (D82). Сейчас один код — `pretrial_not_passed` у `admin_claim` при `blocks.admin_claim.appeal_levels` ∈ `none` | `osp_only` (правило 1, К-10). Код вне `notes` блока отбрасывает валидатор; только при `in_plan`. Кода нет в банке клиента и текст пустой — предупреждения нет. Нет ключа — пусто.\n'
-        ),
-    ] = None
-
-
-class PlanStep(BaseModel):
-    n: Annotated[int, Field(ge=1)]
-    kind: Literal["action", "document", "wait", "check"]
-    phase: Annotated[
-        Literal["now", "later", "if"],
-        Field(
-            description="Фаза шага: `now` — сейчас, `later` — потом, `if` — по условию. Ставит модель по правилам клиента; `if` ⇔ `condition` не `null` — проверяет валидатор (architecture §7.7). Добавлено в AG-0015 (D54). С AG-0034 S8 по `phase` не группирует — шаги идут подряд по `n`, ветка видна по `condition` (D73, Q37 закрыт); поле остаётся для модели и валидатора.\n"
-        ),
-    ]
-    title: str
-    body: Annotated[str, Field(max_length=600)]
-    documents: list[TemplateId]
-    overdue_documents: Annotated[
-        list[TemplateId] | None,
-        Field(
-            description="Документы, которые S8 показывает в шаге только при прошедшем сроке шага — посчитанная дата `deadline` раньше сегодняшней (AG-0047, D83): ходатайство о восстановлении срока у иска (правило 2 «Административного иска»). Подаются вместе с документами шага, а не отдельным шагом. Срок не посчитан или не прошёл — их нет на экране и в «Скачать все». Тоже входят в `Plan.documents` и `missing_fields`: показ без нового хода, `missing_fields` бэкенд считает заранее. Из каталога и только у шага с `deadline` — проверяет валидатор. Нет ключа — пусто.\n"
-        ),
-    ] = None
-    condition: StepCondition | None
-    deadline: Deadline | None
-    howto_id: Annotated[
-        str | None,
-        Field(
-            description="Инструкция клиента в шаге — id из `QuestionBank.blocks[].instructions` (сначала блок шага, затем весь банк; AG-0047, D82). Вид задаёт инструкция: без `steps` — плашка с текстом в шаге, со `steps` — кнопка «{title}» и шит. Тексты — из банка, модель их не пишет (запрет 3). Вне банка — отбрасывает валидатор; клиенту незнакомый — шаг без инструкции. Нет ключа — `null`.\n",
-            examples=["lot_search"],
-        ),
-    ] = None
-    block_id: Annotated[
-        BlockId | None,
-        Field(
-            description="Шаг спецблока — метка с названием блока на S8; у базовых шагов `null` (AG-0036, D74). Из банка и из `blocks[]` плана со `state: in_plan` — проверяет валидатор. Нет ключа — `null`: старые версии плана. Шаги блока вливаются в общий список `steps` по `n`.\n"
-        ),
-    ] = None
-    warnings: Annotated[
-        list[PlanWarning] | None,
-        Field(
-            description="Предупреждения внутри шага — коды `lawyer_required`, `state_fee` (AG-0036, D74). Нет ключа — пусто.\n"
-        ),
-    ] = None
-    checklist_id: Annotated[
-        str | None,
-        Field(
-            description="Чек-лист только для чтения — id из `QuestionBank.blocks[].checklists` блока шага (`block_id`); пункты — тексты клиента из банка, модель их не пишет (AG-0036, D74). Вне банка — отбрасывает валидатор.\n",
-            examples=["deal_evidence"],
-        ),
-    ] = None
-    links: Annotated[
-        list[
-            Literal[
-                "fssp_osp_search",
-                "fssp_ip_database",
-                "rosim_regional",
-                "torgi_gov_lots",
-                "alimony_indexation_calc",
-                "rosstat_salaries",
-                "penalty_calc",
-                "fssp_wanted_search",
-                "admin_claim_guide",
-            ]
-        ]
-        | None,
-        Field(
-            description="Сайты для инструкции шага — «Открыть сайт», не больше двух. Только id: адреса зашиты в приложении (`PlanLinks`, как `IntakeLinks` и `DocumentLinks`). Незнакомый id клиент пропускает (AG-0036, D74). Нет ключа — пусто.\n",
-            max_length=2,
-        ),
-    ] = None
-    go_to_block: Annotated[
-        BlockId | None,
-        Field(
-            description="Шаг перехода «Перейти к блоку …» — S7 вопросов этого блока, ход с `block_id` (157 УК → 5.35.1, «Расчёт верный» → «Неустойка»). Из банка — проверяет валидатор; незнакомый клиенту — шаг без кнопки (AG-0036, D74).\n"
-        ),
-    ] = None
-    switch_status: Annotated[
-        Literal["not_opened"] | None,
-        Field(
-            description="Смена статуса производства дела с S8 — действие «Изменить статус на «Не возбуждено»» в слоте `action` шага (К-35 в, AG-0048, D84): шаг «Заявление о возбуждении производства по дубликату», когда лист потеряли приставы. Только `not_opened` и только при `facts.enforcement.status: closed` — иначе `null`, проверяет валидатор. Приложение показывает диалог смены статуса и открывает анкету дела на шаге 1; запись — одним `patchCaseFacts` в конце анкеты. Незнакомое клиенту значение — шаг без действия. В архиве и в прежней версии плана действия нет. Нет ключа — `null`.\n"
-        ),
-    ] = None
-    alternatives: Annotated[
-        list[StepAlternative] | None,
-        Field(
-            description="Выбор пути — один шаг с двумя вариантами «или» («Административный иск ИЛИ иск об определении задолженности»). Пусто — шаг без выбора; иначе ровно два — проверяет валидатор. Документы вариантов тоже в `documents` плана (AG-0036, D74). Нет ключа — пусто.\n",
-            max_length=2,
-        ),
-    ] = None
-    ask: Annotated[
-        list[QuestionId] | None,
-        Field(
-            description="Шаг-отметка «по кнопке» (AG-0054, D89): кнопка шага открывает S7 блока шага (`block_id`) с этими вопросами и зависимыми от них по `show_if` — отвеченные задаются заново с прежними ответами; ответ — ход блока `{block_id, answers}`, вопросы набора, скрытые `show_if`, уходят `null`. Только вопросы банка блока шага с `ask_when: on_demand` — проверяет валидатор. «Отметьте, что пришло» в 157 УК, «Проверьте, что сделал пристав» в «Аресте», «Получил определение» в 5.35.1 КоАП. В архиве и в завершённом деле кнопки нет; незнакомые клиенту id S7 пропускает. Нет ключа — пусто.\n"
-        ),
-    ] = None
-    not_before: Annotated[
-        Deadline | None,
-        Field(
-            description="Когда по закону можно жаловаться (AG-0054, D89): жалоба доступна сразу, а пока посчитанная дата не прошла (сегодня — не позже неё), на шаге плашка `not_expired_yet` из `QuestionBank.blocks[].notes` блока шага (ответ клиента 7в, ⏳ Q102). Дата не посчитана — плашки нет. Срок шага, бейдж и «ближайший срок» не меняет. Жалобы «Ареста» по ст. 80, 85, 87 ФЗ-229. Нет ключа — `null`.\n"
-        ),
-    ] = None
-
-
 class CaseSummary(BaseModel):
     id: UUID
     title: Annotated[
@@ -2386,6 +2386,101 @@ class TurnDigestPage(BaseModel):
     ]
 
 
+class Clarification(BaseModel):
+    """
+    Уточнение разбора — вопрос S7 и ответ. Текст вопроса и подписи вариантов клиент берёт из банка вопросов (`/question-bank`).
+
+    """
+
+    question_id: Annotated[
+        str,
+        Field(
+            description="Id вопроса банка — `q<блок>_<номер>` по нумерации клиента (D18).",
+            examples=["q5_1"],
+            pattern="^q[0-9]+_[0-9]+$",
+        ),
+    ]
+    answer: Annotated[
+        str
+        | float
+        | list[str]
+        | Period
+        | MultiFollowUpAnswer
+        | dict[str, str | None]
+        | FollowUpAnswer1
+        | FollowUpAnswer2
+        | FollowUpAnswer3
+        | None,
+        Field(
+            description="Как в `situation.clarifications`: у ответа `fields` — `null`, значение с ПДн не отдаётся (D66); у «Не знаю» — `unknown` или `null`.\n"
+        ),
+    ]
+    assumed: Annotated[
+        bool,
+        Field(
+            description="Ответ «Не знаю»: поле `facts` осталось неизвестным, и план строит допущение. Ставит бэкенд по исходному ответу — по `answer` у `fields` этого не отличить.\n"
+        ),
+    ]
+
+
+class Turn1(TurnDigest):
+    """
+    Только при `kind: turn` — разбор с уточнениями.
+    """
+
+    clarifications: list[Clarification]
+
+
+class CaseEvent(BaseModel):
+    """
+    Событие журнала дела S10 — ровно один блок по `kind`. Незнакомый `kind` клиент пропускает (D15).
+
+    """
+
+    id: str
+    kind: Literal[
+        "case_created",
+        "turn",
+        "plan_version",
+        "submission",
+        "response",
+        "document_prepared",
+    ]
+    at: AwareDatetime
+    turn: Annotated[
+        Turn1 | None,
+        Field(description="Только при `kind: turn` — разбор с уточнениями."),
+    ] = None
+    plan_version: Annotated[
+        PlanVersion | None, Field(description="Только при `kind: plan_version`.")
+    ] = None
+    submission: Annotated[
+        Submission | None,
+        Field(
+            description="Только при `kind: submission` — подачи одного дня и одного канала одним событием, выводится при чтении из `facts.submissions` (D90). Нажатие — «Мои подачи».\n"
+        ),
+    ] = None
+    response: Annotated[
+        Response | None,
+        Field(
+            description="Только при `kind: response` — ответ пристава по подаче. Нажатие — «Мои подачи»."
+        ),
+    ] = None
+    document_prepared: Annotated[
+        DocumentPrepared | None,
+        Field(
+            description="Только при `kind: document_prepared` — пользователь скачал документы или поделился ими (`markDocumentsPrepared`, К-5). Один документ — «Подготовлен документ «…»», нажатие — S9 документа (нет в текущем плане — S9 «из каталога»); больше одного — «Подготовлены документы (N шт.)», нажатие — S8. Скачал или поделился — в событии нет: подписи у строки нет.\n"
+        ),
+    ] = None
+
+
+class CaseEventPage(BaseModel):
+    items: list[CaseEvent]
+    next_cursor: Annotated[
+        str | None, Field(description="`null` — страниц больше нет.")
+    ]
+
+
 class Catalog(BaseModel):
     version: Annotated[str, Field(examples=["v1"])]
     items: list[CatalogItem]
@@ -2454,6 +2549,47 @@ class QuestionBlock(BaseModel):
         list[BlockNote] | None,
         Field(
             description="Фиксированные плашки шага — `PlanStep.warnings[].code` (AG-0047, D82): заголовок, текст и тон — из банка, текст модели у такого кода не показывается. Три кода читает только приложение — в `warnings[]` модель их не ставит, валидатор отбрасывает (AG-0054, D89): `submit_hint` — подсказка о подаче в разделе блока на S8 вместо общей подсказки ОСП, `not_expired_yet` — плашка шага с `not_before`, дата которого не прошла, `overdue_motion` — пояснение к прошедшему сроку шага с `overdue_documents`. Нет ключа — пусто.\n"
+        ),
+    ] = None
+
+
+class PlanContent(BaseModel):
+    """
+    План в том виде, в каком его возвращает модель, после валидации (architecture §7.7). Свободный текст модели — только `summary`, `steps[].title`, `steps[].body`, `steps[].alternatives[].title` и `.body`, `assumptions[]`, `warnings[].text` и `steps[].warnings[].text` (D6, D74).
+
+    """
+
+    algorithm: Annotated[
+        Literal[
+            "base",
+            "not_opened",
+            "closed_with_debt",
+            "hidden_income",
+            "search",
+            "reopen",
+            "no_action",
+        ],
+        Field(
+            description="`no_action` — «Действий не требуется»: план дела закрыт целиком («Окончено» → «Фактическое исполнение»), это не `stop` (AG-0036, D74). `no_action` ⇔ `steps: []` — проверяет валидатор; суть — в `summary`, S8 показывает её без шагов с «Ситуация изменилась». Обычная версия плана, видна в S10.\n"
+        ),
+    ]
+    summary: str
+    assumptions: Annotated[
+        list[str],
+        Field(description="Допущения модели; у каждого на S8 — «это не так» → S5."),
+    ]
+    warnings: list[PlanWarning]
+    steps: list[PlanStep]
+    documents: Annotated[
+        list[PlanDocument],
+        Field(
+            description="Дедуплицированный список для экрана документов; привязка к шагам — `steps[].documents` и `steps[].alternatives[].documents`.\n"
+        ),
+    ]
+    blocks: Annotated[
+        list[PlanBlock] | None,
+        Field(
+            description="Спецблоки, которых коснулся план (AG-0036, D74): `in_plan` — у блока есть шаги (`steps[].block_id`), `closed` — блок закрыт по ответам, шагов у него нет. Блока банка здесь нет — «не начат». Каждый `block_id` — не больше одного раза. Нет ключа — пусто: старые версии плана. Список целиком — в каждой версии: блок, которого не коснулся ход, бэкенд переносит из прошлой версии (⏳ Q69).\n"
         ),
     ] = None
 
@@ -2555,6 +2691,10 @@ class Facts(BaseModel):
     ] = None
 
 
+class PlanContentRef(RootModel[PlanContent]):
+    root: PlanContent
+
+
 class Answer(BaseModel):
     question_id: Annotated[
         str,
@@ -2581,177 +2721,6 @@ class Answer(BaseModel):
     ]
 
 
-class PlanContent(BaseModel):
-    """
-    План в том виде, в каком его возвращает модель, после валидации (architecture §7.7). Свободный текст модели — только `summary`, `steps[].title`, `steps[].body`, `steps[].alternatives[].title` и `.body`, `assumptions[]`, `warnings[].text` и `steps[].warnings[].text` (D6, D74).
-
-    """
-
-    algorithm: Annotated[
-        Literal[
-            "base",
-            "not_opened",
-            "closed_with_debt",
-            "hidden_income",
-            "search",
-            "reopen",
-            "no_action",
-        ],
-        Field(
-            description="`no_action` — «Действий не требуется»: план дела закрыт целиком («Окончено» → «Фактическое исполнение»), это не `stop` (AG-0036, D74). `no_action` ⇔ `steps: []` — проверяет валидатор; суть — в `summary`, S8 показывает её без шагов с «Ситуация изменилась». Обычная версия плана, видна в S10.\n"
-        ),
-    ]
-    summary: str
-    assumptions: Annotated[
-        list[str],
-        Field(description="Допущения модели; у каждого на S8 — «это не так» → S5."),
-    ]
-    warnings: list[PlanWarning]
-    steps: list[PlanStep]
-    documents: Annotated[
-        list[PlanDocument],
-        Field(
-            description="Дедуплицированный список для экрана документов; привязка к шагам — `steps[].documents` и `steps[].alternatives[].documents`.\n"
-        ),
-    ]
-    blocks: Annotated[
-        list[PlanBlock] | None,
-        Field(
-            description="Спецблоки, которых коснулся план (AG-0036, D74): `in_plan` — у блока есть шаги (`steps[].block_id`), `closed` — блок закрыт по ответам, шагов у него нет. Блока банка здесь нет — «не начат». Каждый `block_id` — не больше одного раза. Нет ключа — пусто: старые версии плана. Список целиком — в каждой версии: блок, которого не коснулся ход, бэкенд переносит из прошлой версии (⏳ Q69).\n"
-        ),
-    ] = None
-
-
-class Clarification(BaseModel):
-    """
-    Уточнение разбора — вопрос S7 и ответ. Текст вопроса и подписи вариантов клиент берёт из банка вопросов (`/question-bank`).
-
-    """
-
-    question_id: Annotated[
-        str,
-        Field(
-            description="Id вопроса банка — `q<блок>_<номер>` по нумерации клиента (D18).",
-            examples=["q5_1"],
-            pattern="^q[0-9]+_[0-9]+$",
-        ),
-    ]
-    answer: Annotated[
-        str
-        | float
-        | list[str]
-        | Period
-        | MultiFollowUpAnswer
-        | dict[str, str | None]
-        | FollowUpAnswer1
-        | FollowUpAnswer2
-        | FollowUpAnswer3
-        | None,
-        Field(
-            description="Как в `situation.clarifications`: у ответа `fields` — `null`, значение с ПДн не отдаётся (D66); у «Не знаю» — `unknown` или `null`.\n"
-        ),
-    ]
-    assumed: Annotated[
-        bool,
-        Field(
-            description="Ответ «Не знаю»: поле `facts` осталось неизвестным, и план строит допущение. Ставит бэкенд по исходному ответу — по `answer` у `fields` этого не отличить.\n"
-        ),
-    ]
-
-
-class Turn1(TurnDigest):
-    """
-    Только при `kind: turn` — разбор с уточнениями.
-    """
-
-    clarifications: list[Clarification]
-
-
-class CaseEvent(BaseModel):
-    """
-    Событие журнала дела S10 — ровно один блок по `kind`. Незнакомый `kind` клиент пропускает (D15).
-
-    """
-
-    id: str
-    kind: Literal[
-        "case_created",
-        "turn",
-        "plan_version",
-        "submission",
-        "response",
-        "document_prepared",
-    ]
-    at: AwareDatetime
-    turn: Annotated[
-        Turn1 | None,
-        Field(description="Только при `kind: turn` — разбор с уточнениями."),
-    ] = None
-    plan_version: Annotated[
-        PlanVersion | None, Field(description="Только при `kind: plan_version`.")
-    ] = None
-    submission: Annotated[
-        Submission | None,
-        Field(
-            description="Только при `kind: submission` — подачи одного дня и одного канала одним событием, выводится при чтении из `facts.submissions` (D90). Нажатие — «Мои подачи».\n"
-        ),
-    ] = None
-    response: Annotated[
-        Response | None,
-        Field(
-            description="Только при `kind: response` — ответ пристава по подаче. Нажатие — «Мои подачи»."
-        ),
-    ] = None
-    document_prepared: Annotated[
-        DocumentPrepared | None,
-        Field(
-            description="Только при `kind: document_prepared` — пользователь скачал документы или поделился ими (`markDocumentsPrepared`, К-5). Один документ — «Подготовлен документ «…»», нажатие — S9 документа (нет в текущем плане — S9 «из каталога»); больше одного — «Подготовлены документы (N шт.)», нажатие — S8. Скачал или поделился — в событии нет: подписи у строки нет.\n"
-        ),
-    ] = None
-
-
-class CaseEventPage(BaseModel):
-    items: list[CaseEvent]
-    next_cursor: Annotated[
-        str | None, Field(description="`null` — страниц больше нет.")
-    ]
-
-
-class QuestionBank(BaseModel):
-    version: Annotated[str, Field(examples=["v2"])]
-    questions: list[Question]
-    blocks: Annotated[
-        list[QuestionBlock] | None,
-        Field(
-            description="Справочник спецблоков (AG-0036, D74) — список «Что ещё можно сделать» на S8 и шапка S7 блока. Версия и кэш — общие с банком, отдельного эндпоинта нет. Нет ключа — пусто: старый кэш.\n"
-        ),
-    ] = None
-
-
-class FactsRef(RootModel[Facts]):
-    root: Facts
-
-
-class PlanContentRef(RootModel[PlanContent]):
-    root: PlanContent
-
-
-class Case(CaseSummary):
-    facts: FactsRef
-    last_turn: Annotated[
-        LastTurn | None,
-        Field(
-            description="Последний законченный ход дела; `null` — ходов ещё не было. Идущий ход — в `active_turn_id`, не здесь. По нему S3 узнаёт о `stop`, когда `next_action` занят более срочным поводом (жалоба), и открывает S8 stop (AG-0029, ревью). Только чтение, в `facts` нет, в модель не уходит.\n"
-        ),
-    ]
-    submission_tracks: Annotated[
-        list[SubmissionTrack],
-        Field(
-            description="Сроки по подачам — считает сервер на дату запроса, по одному элементу на каждую `facts.submissions[]` (AG-0023, ответ клиента 21); у завершённого дела (`status: archived`) — на дату `archived_at`, сроки не идут (AG-0031). Только чтение, в `facts` нет, в модель не уходит. S8 (строка «Мои подачи», «Ответ до»), S9-submitted и «Мои подачи» берут сроки отсюда; клиент сам считает только подпись формы до сохранения (D62).\n"
-        ),
-    ]
-
-
 class Plan(BaseModel):
     """
     Сохранённая версия плана — `PlanContent` плюс поля бэкенда (D14).
@@ -2772,6 +2741,49 @@ class Plan(BaseModel):
             examples=[
                 {"req_open_enforcement": ["creditor.passport", "creditor.snils"]}
             ],
+        ),
+    ]
+
+
+class QuestionBank(BaseModel):
+    version: Annotated[str, Field(examples=["v2"])]
+    questions: list[Question]
+    blocks: Annotated[
+        list[QuestionBlock] | None,
+        Field(
+            description="Справочник спецблоков (AG-0036, D74) — список «Что ещё можно сделать» на S8 и шапка S7 блока. Версия и кэш — общие с банком, отдельного эндпоинта нет. Нет ключа — пусто: старый кэш.\n"
+        ),
+    ] = None
+
+
+class ModelReadyResult(BaseModel):
+    status: Literal["ready"]
+    gist: Annotated[
+        str | None,
+        Field(
+            description="Суть хода без имён, ≤ 80 символов — строка ленты и S10 (AG-0033, D72). Свободный текст модели (запрет 3): в .docx не попадает. Проверку на ПДн делает бэкенд; не прошла — `null`, повторно модель не зовём. По правилу имён нет, но гарантии нет (⏳ Q22) — в модель и prod-логи не уходит.\n",
+            max_length=80,
+        ),
+    ]
+    plan: PlanContent
+
+
+class FactsRef(RootModel[Facts]):
+    root: Facts
+
+
+class Case(CaseSummary):
+    facts: FactsRef
+    last_turn: Annotated[
+        LastTurn | None,
+        Field(
+            description="Последний законченный ход дела; `null` — ходов ещё не было. Идущий ход — в `active_turn_id`, не здесь. По нему S3 узнаёт о `stop`, когда `next_action` занят более срочным поводом (жалоба), и открывает S8 stop (AG-0029, ревью). Только чтение, в `facts` нет, в модель не уходит.\n"
+        ),
+    ]
+    submission_tracks: Annotated[
+        list[SubmissionTrack],
+        Field(
+            description="Сроки по подачам — считает сервер на дату запроса, по одному элементу на каждую `facts.submissions[]` (AG-0023, ответ клиента 21); у завершённого дела (`status: archived`) — на дату `archived_at`, сроки не идут (AG-0031). Только чтение, в `facts` нет, в модель не уходит. S8 (строка «Мои подачи», «Ответ до»), S9-submitted и «Мои подачи» берут сроки отсюда; клиент сам считает только подпись формы до сохранения (D62).\n"
         ),
     ]
 
@@ -2803,7 +2815,7 @@ class Turn(BaseModel):
     case_id: UUID
     index: Annotated[int, Field(ge=1)]
     input: Annotated[
-        TurnRequestRef | Input,
+        TurnRequest | Input,
         Field(
             description="Ввод хода как в `TurnRequest`, но `message` после итога разбора (`ready`, `stop`) или TTL — `null`: текст стёрт (AG-0033, D72). Пока текст жив — для раундов S7, повтора с фидбеком валидатора и «Повторить» на S6.\n"
         ),
@@ -2901,11 +2913,33 @@ class SchemaModel2(RootModel[Schema | SchemaModel | SchemaModel1]):
     ]
 
 
-class TurnRequestRef(RootModel[Schema | SchemaModel | SchemaModel1]):
+class TurnRequest(RootModel[Schema | SchemaModel | SchemaModel1]):
     root: Annotated[
         Schema | SchemaModel | SchemaModel1,
         Field(
             description="Ввод хода — ровно одно из трёх. `message` — ситуация своими словами; `answers` — ответы на вопросы последнего `need_info`, не больше 4 (D8); `block_id` + `answers` — ход спецблока, от 0 до 6 ответов на вопросы этого блока (AG-0036, D74).\n",
             title="TurnRequest",
+        ),
+    ]
+
+
+class Schema_1(RootModel[NeedInfoResult | ModelReadyResult | StopResult]):
+    root: Annotated[
+        NeedInfoResult | ModelReadyResult | StopResult,
+        Field(
+            description="Итог хода в форме ответа модели — ровно один из трёх вариантов (architecture §7.5). Схема `response_format` и `TurnValidator`; итог хода в HTTP API — `TurnResult` в docs/api/openapi.yaml, у `ready` там `Plan` (D88).",
+            discriminator="status",
+            title="ModelTurnResult",
+        ),
+    ]
+
+
+class ModelTurnResult(RootModel[NeedInfoResult | ModelReadyResult | StopResult]):
+    root: Annotated[
+        NeedInfoResult | ModelReadyResult | StopResult,
+        Field(
+            description="Итог хода в форме ответа модели — ровно один из трёх вариантов (architecture §7.5). Схема `response_format` и `TurnValidator`; итог хода в HTTP API — `TurnResult` в docs/api/openapi.yaml, у `ready` там `Plan` (D88).",
+            discriminator="status",
+            title="ModelTurnResult",
         ),
     ]

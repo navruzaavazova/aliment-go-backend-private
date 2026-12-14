@@ -3,6 +3,7 @@
 from pathlib import Path
 
 import pytest
+from pydantic import ValidationError
 
 from alimentgo.contract import models
 from alimentgo.core.spec_paths import NOT_INITIALIZED_HINT, SpecNotInitializedError, SpecPaths
@@ -47,6 +48,7 @@ def test_yaml_enums_stay_strings() -> None:
 
 
 def test_generated_models_cover_contract_roots() -> None:
+    """Корни договора — под стабильными именами; имена веток `TurnRequest` — пока нет (followups §38)."""
     for name in (
         "Facts",
         "PlanContent",
@@ -56,8 +58,21 @@ def test_generated_models_cover_contract_roots() -> None:
         "Error",
         "Case",
         "Turn",
+        "TurnRequest",
         "TurnResult",
+        "ModelTurnResult",
     ):
         assert hasattr(models, name), name
     facts = models.Facts.model_validate({"schema_version": 1})
     assert facts.model_fields_set == {"schema_version"}  # «нет ключа» и «null» различимы (D44)
+
+
+def test_turn_request_and_model_result_roots() -> None:
+    message = models.TurnRequest.model_validate({"message": "м" * 40})
+    answers = models.TurnRequest.model_validate({"answers": [{"question_id": "q1_1", "value": "yes"}]})
+    assert type(message.root) is not type(answers.root)
+    with pytest.raises(ValidationError):
+        models.TurnRequest.model_validate({"message": "м" * 40, "answers": []})
+    # Ответ модели и итог хода — разные схемы (architecture §7.5): `ModelReadyResult` ≠ `ReadyResult`.
+    assert models.ModelTurnResult is not models.TurnResult
+    assert models.ModelReadyResult is not models.ReadyResult

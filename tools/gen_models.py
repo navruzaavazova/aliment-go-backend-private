@@ -2,14 +2,21 @@
 
 Модели не пишутся руками: CI генерирует их заново и падает на диффе (`make gen && git diff --exit-code`).
 
-Генератор работает с копией спеки, в которой компоненты-алиасы `openapi.yaml` (`Facts: {$ref: ../../contract/…}`)
-переименованы в `<Имя>Ref`. Без этого модель контракта получает имя с цифрой (`Facts1`), а `Facts` становится
-обёрткой `RootModel`. Встроенные enum — `Literal`: нумерованные классы (`Status3`) сдвигались бы
-при каждой правке спеки.
-Итоги спайка — `.workflow/tasks/AG-0058/03-dev-notes.md`.
+Генератор работает с копией спеки (сама спека не меняется):
+- компоненты-алиасы `openapi.yaml` на схему-объект (`Facts: {$ref: ../../contract/facts.schema.json}`) переименованы
+  в `<Имя>Ref`. Без этого модель контракта получает имя с цифрой (`Facts1`), а `Facts` становится обёрткой `RootModel`;
+- алиас на схему с корнем `oneOf` (`TurnRequest`) не переименовывается: корень такой схемы генератор называет по имени
+  файла (`SchemaModel2`), и стабильное имя у union — только у обёртки-компонента;
+- добавлены компоненты для корней договора, которых нет в `openapi.yaml` (`EXTRA_COMPONENTS`): иначе модели
+  не генерируются вовсе.
+
+Ветки `oneOf` без `title` получают имена по файлу (`Schema`, `SchemaModel`, `SchemaModel1` у `TurnRequest`) — они
+сдвигаются при правке спеки; лечится `title` в спеке (followups §38). Встроенные enum — `Literal`: нумерованные классы
+(`Status3`) сдвигались бы при каждой правке спеки. Итоги спайка — `.workflow/tasks/AG-0058/03-dev-notes.md`.
 """
 
 import argparse
+import json
 import shutil
 import subprocess
 import sys
@@ -25,6 +32,9 @@ DEFAULT_OUT = REPO / "src" / "alimentgo" / "contract" / "models"
 CONTRACT_REF_PREFIX = "../../contract/"
 SCHEMA_REF_PREFIX = "#/components/schemas/"
 HEADER = "# Сгенерировано tools/gen_models.py из spec/ (D87) — не править руками: make gen"
+
+# Корни договора вне `openapi.yaml`: ответ модели — договор сервера с моделью (architecture §7.5), не с приложением.
+EXTRA_COMPONENTS = {"ModelTurnResult": CONTRACT_REF_PREFIX + "turn_result.schema.json"}
 
 CODEGEN_ARGS = [
     "--input-file-type", "openapi",
@@ -46,9 +56,25 @@ CODEGEN_ARGS = [
 ]  # fmt: skip
 
 
-def rename_contract_aliases(openapi: dict[str, Any]) -> dict[str, str]:
-    """`Facts: {$ref: '../../contract/facts.schema.json'}` → `FactsRef`; внутренние `$ref` — на новое имя."""
+def add_extra_components(openapi: dict[str, Any]) -> None:
     schemas: dict[str, Any] = openapi["components"]["schemas"]
+    for name, ref in EXTRA_COMPONENTS.items():
+        if name in schemas:
+            sys.exit(f"{name} уже есть в openapi.yaml — убрать из EXTRA_COMPONENTS")
+        schemas[name] = {"$ref": ref}
+
+
+def rename_contract_aliases(openapi: dict[str, Any], contract_dir: Path) -> dict[str, str]:
+    """`Facts: {$ref: '../../contract/facts.schema.json'}` → `FactsRef`; внутренние `$ref` — на новое имя.
+
+    Алиас на схему без `properties` в корне (`oneOf`) остаётся под своим именем — см. описание модуля.
+    """
+    schemas: dict[str, Any] = openapi["components"]["schemas"]
+
+    def is_object_schema(ref: str) -> bool:
+        target = json.loads((contract_dir / ref.removeprefix(CONTRACT_REF_PREFIX)).read_text(encoding="utf-8"))
+        return "properties" in target
+
     renames = {
         name: f"{name}Ref"
         for name, schema in schemas.items()
@@ -56,6 +82,7 @@ def rename_contract_aliases(openapi: dict[str, Any]) -> dict[str, str]:
         and set(schema) == {"$ref"}
         and schema["$ref"].startswith(CONTRACT_REF_PREFIX)
         and "#" not in schema["$ref"]
+        and is_object_schema(schema["$ref"])
     }
     for old, new in renames.items():
         schemas[new] = schemas.pop(old)
@@ -86,7 +113,8 @@ def generate(spec: Path, out: Path) -> None:
         api_dir = work / "docs" / "api"
         api_dir.mkdir(parents=True)
         openapi = yaml.safe_load((spec / "docs" / "api" / "openapi.yaml").read_text(encoding="utf-8"))
-        rename_contract_aliases(openapi)
+        add_extra_components(openapi)
+        rename_contract_aliases(openapi, work / "contract")
         (api_dir / "openapi.yaml").write_text(yaml.safe_dump(openapi, allow_unicode=True, sort_keys=False))
         generated = work / "models"
         subprocess.run(

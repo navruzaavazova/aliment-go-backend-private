@@ -9,7 +9,7 @@ from typing import Annotated, Any
 import structlog
 from fastapi import APIRouter, Header, Request
 from fastapi.responses import JSONResponse
-from pydantic import BaseModel, Field
+from pydantic import BaseModel, ConfigDict, Field
 
 from alimentgo.auth.deps import CurrentAccountId
 from alimentgo.core.db.session import DbSession
@@ -58,9 +58,16 @@ async def boom(marker: str) -> None:
     raise RuntimeError(f"сбой со значением {marker}")
 
 
+class PageCursor(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+    after: int
+
+
 @router.get("/page")
 async def page(cursor: str | None = None) -> Page[int]:
-    start = int(decode_cursor(cursor)["after"]) if cursor else 0
+    position = decode_cursor(cursor, PageCursor)
+    start = position.after if position else 0
     items = list(range(start, start + 2))
     return Page[int](items=items, next_cursor=encode_cursor({"after": start + 2}))
 

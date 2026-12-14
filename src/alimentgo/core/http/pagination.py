@@ -4,7 +4,6 @@ import base64
 import binascii
 import json
 from collections.abc import Mapping
-from typing import Any
 
 from pydantic import BaseModel
 
@@ -25,16 +24,22 @@ def encode_cursor(payload: CursorPayload) -> str:
     return base64.urlsafe_b64encode(raw).rstrip(b"=").decode("ascii")
 
 
-def decode_cursor(cursor: str) -> dict[str, Any]:
-    """Битый курсор — `422 validation_error` с полем `cursor`."""
+def decode_cursor[M: BaseModel](cursor: str | None, model: type[M]) -> M | None:
+    """Курсор → модель позиции операции; `None` — первая страница.
+
+    Пустой `?cursor=` — тоже первая страница: позиции в нём нет («нет — первая страница», параметр `Cursor`).
+    Клиент может собрать курсор сам, поэтому содержимое проверяется моделью: битый или чужой курсор —
+    `422 validation_error` с полем `cursor`, а не `KeyError` в роутере.
+    """
+    if not cursor:
+        return None
     try:
         padded = cursor + "=" * (-len(cursor) % 4)
-        decoded = json.loads(base64.urlsafe_b64decode(padded.encode("ascii")))
-    except (ValueError, binascii.Error, UnicodeError) as exc:
+        raw = base64.urlsafe_b64decode(padded.encode("ascii"))
+        # Строго, но в JSON-режиме: `"10"` не станет числом, а время и UUID строкой — допустимы.
+        return model.model_validate_json(raw, strict=True)
+    except (ValueError, binascii.Error, UnicodeError) as exc:  # ValidationError — подкласс ValueError
         raise _invalid_cursor() from exc
-    if not isinstance(decoded, dict):
-        raise _invalid_cursor()
-    return decoded
 
 
 def _invalid_cursor() -> ApiError:

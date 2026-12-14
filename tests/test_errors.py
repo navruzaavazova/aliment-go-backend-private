@@ -33,6 +33,22 @@ async def test_validation_error_paths_without_values(client: httpx.AsyncClient) 
     assert_conforms_response(response, "ValidationError")
 
 
+async def test_invalid_json_body_has_no_fields(client: httpx.AsyncClient) -> None:
+    response = await client.post(
+        "/probe/validate",
+        content=b'{"answers": [], "facts": {"x": ' + SECRET.encode(),
+        headers={"Content-Type": "application/json"},
+    )
+    assert response.status_code == 422
+    assert response.json()["detail"] == {
+        "code": "validation_error",
+        "message": "Request validation failed",
+        "fields": [],
+    }
+    assert SECRET not in response.text
+    assert_conforms_response(response, "ValidationError")
+
+
 async def test_missing_body_field(client: httpx.AsyncClient) -> None:
     response = await client.post("/probe/validate", json={"answers": []})
     assert response.status_code == 422

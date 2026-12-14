@@ -71,6 +71,8 @@ def field_path(loc: Iterable[str | int]) -> str:
 def _validation_fields(exc: RequestValidationError) -> list[str]:
     fields: list[str] = []
     for err in exc.errors():
+        if err.get("type") == "json_invalid":
+            continue  # `loc` битого JSON — `("body", <позиция символа>)`, а не путь поля
         path = field_path(err.get("loc", ()))
         if path and path not in fields:
             fields.append(path)

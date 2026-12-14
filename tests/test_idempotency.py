@@ -77,7 +77,7 @@ async def test_expired_key_is_fresh_and_purged(clean_database: str) -> None:
     sessions = async_sessionmaker(engine, expire_on_commit=False)
     clock = _Clock()
     store = IdempotencyStore(ttl=timedelta(hours=24), now=clock)
-    key, resource = uuid.uuid4(), uuid.uuid4()
+    key, resource, other = uuid.uuid4(), uuid.uuid4(), uuid.uuid4()
 
     async def begin(session: AsyncSession, fingerprint: bytes = b"f") -> Fresh | Replay | Mismatch:
         return await store.begin(session, account_id=ALICE, operation=OPERATION, key=key, fingerprint=fingerprint)
@@ -91,9 +91,18 @@ async def test_expired_key_is_fresh_and_purged(clean_database: str) -> None:
         clock.now += timedelta(hours=23, minutes=59)
         async with sessions() as session, session.begin():
             assert await begin(session) == Replay(resource, 201)
+        # Просроченный ключ без очистки по расписанию: `begin` сам удаляет его и пишет ключ заново.
         clock.now += timedelta(minutes=2)
         async with sessions() as session, session.begin():
+            assert isinstance(await begin(session), Fresh)
+            await store.complete(session, account_id=ALICE, operation=OPERATION, key=key, resource_id=other, status=201)
+        async with sessions() as session, session.begin():
+            assert await begin(session) == Replay(other, 201)
+        # Очистка по расписанию удаляет только просроченные ключи.
+        clock.now += timedelta(hours=24, minutes=1)
+        async with sessions() as session, session.begin():
             assert await store.purge_expired(session) == 1
+            assert await store.purge_expired(session) == 0
         async with sessions() as session, session.begin():
             assert isinstance(await begin(session), Fresh)
     finally:

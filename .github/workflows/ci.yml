@@ -1,5 +1,6 @@
 # CI бэкенда (AG-0058): линтер и типы, кодоген без диффа, тесты на PostgreSQL 17, сборка образа.
 # Спека — приватный сабмодуль: read-only deploy key спеки в секрете SPEC_DEPLOY_KEY (шаг владельца).
+# spec-pointer — отдельный job: PR красный, пока spec/ не на staging спеки, а результат check виден отдельно.
 name: CI
 
 on:
@@ -16,6 +17,20 @@ concurrency:
   cancel-in-progress: true
 
 jobs:
+  spec-pointer:
+    name: spec/ на staging спеки
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - name: Указатель spec/ — коммит staging спеки (spec-repo.md §6)
+        env:
+          SPEC_DEPLOY_KEY: ${{ secrets.SPEC_DEPLOY_KEY }}
+        run: bash .github/scripts/spec-submodule.sh pointer
+
   check:
     runs-on: ubuntu-24.04
     timeout-minutes: 20
@@ -40,29 +55,7 @@ jobs:
       - name: Спека — сабмодуль spec/ по deploy key
         env:
           SPEC_DEPLOY_KEY: ${{ secrets.SPEC_DEPLOY_KEY }}
-          SPEC_HTTPS: https://github.com/navruzaavazova/aliment-go-spec
-          SPEC_SSH: git@github.com:navruzaavazova/aliment-go-spec
-          # Ключ хоста github.com (docs.github.com, «GitHub's SSH key fingerprints»).
-          GITHUB_HOST_KEY: github.com ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAIOMqqnkVzrm0SdG6UOoqKLsabgH5C9okWi0dh2l9GKJl
-        run: |
-          if [ -z "$SPEC_DEPLOY_KEY" ]; then
-            echo "::error::нет секрета SPEC_DEPLOY_KEY — read-only deploy key спеки (AG-0058)"
-            exit 1
-          fi
-          mkdir -p ~/.ssh
-          echo "$GITHUB_HOST_KEY" >> ~/.ssh/known_hosts
-          eval "$(ssh-agent -s)"
-          echo "$SPEC_DEPLOY_KEY" | ssh-add -
-          git -c "url.$SPEC_SSH.insteadOf=$SPEC_HTTPS" submodule update --init
-          # В staging указатель стоит на коммите staging спеки, а не ветки задачи (spec-repo.md §6).
-          if [ "$GITHUB_EVENT_NAME" = "push" ]; then
-            git -C spec fetch "$SPEC_SSH" staging
-            if ! git -C spec merge-base --is-ancestor HEAD FETCH_HEAD; then
-              echo "::error::spec/ не на коммите staging спеки"
-              exit 1
-            fi
-          fi
-          ssh-agent -k > /dev/null
+        run: bash .github/scripts/spec-submodule.sh init
 
       - uses: astral-sh/setup-uv@36300bab3f61b84e19f32b6bd26b7897f3c7e951 # v10.4.2
         with:

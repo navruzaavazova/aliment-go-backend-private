@@ -91,7 +91,7 @@ make env                      # .env из .env.example со случайными
 make db                       # PostgreSQL 17 в Docker; база тестов alimentgo_test — init-скриптом на новом томе
 make check                    # make lint + typecheck + test: ruff, mypy strict, pytest
 make gen                      # модели из spec/contract/ и openapi.yaml; результат коммитится, CI падает на диффе
-make migrate                  # alembic upgrade head по DATABASE_URL
+make migrate / make purge     # миграции / очистка ключей с хоста — окружение из .env, БД на localhost (make db)
 make up / make down           # весь стек локально: БД, миграции, сервер на :8000 (/healthz, /docs при ENV=local)
 ```
 

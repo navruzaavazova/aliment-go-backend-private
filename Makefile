@@ -1,5 +1,7 @@
 .PHONY: install env gen lint fmt typecheck test check db up down migrate purge
 
+ENV_FILE ?= .env  # окружение для запуска с хоста: make migrate ENV_FILE=…
+
 install:  ## зависимости по uv.lock
 	uv sync --locked
 
@@ -34,8 +36,8 @@ up:  ## локальное окружение: PostgreSQL, миграции, с�
 down:
 	docker compose down
 
-migrate:  ## миграции на DATABASE_URL окружения
-	uv run alembic upgrade head
+migrate:  ## миграции на DATABASE_URL из $(ENV_FILE) (локальная БД: make db)
+	uv run --env-file $(ENV_FILE) alembic upgrade head
 
-purge:  ## удалить просроченные ключи идемпотентности
-	uv run python -m alimentgo.jobs.purge_expired
+purge:  ## удалить просроченные ключи идемпотентности (окружение из $(ENV_FILE))
+	uv run --env-file $(ENV_FILE) python -m alimentgo.jobs.purge_expired

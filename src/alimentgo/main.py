@@ -16,6 +16,7 @@ from alimentgo.core.http.middleware import (
     DateHeaderMiddleware,
     RequestLogMiddleware,
 )
+from alimentgo.core.idempotency import IdempotencyStore
 from alimentgo.core.logging.pii import PiiRedactor
 from alimentgo.core.logging.setup import configure_logging
 
@@ -46,6 +47,7 @@ def create_app(settings: Settings | None = None, *, extra_routers: Iterable[APIR
     app.state.settings = settings
     app.state.database = database
     app.state.key_ring = KeyRing.from_json(settings.jwt_keys.get_secret_value())
+    app.state.idempotency = IdempotencyStore.from_settings(settings)
 
     install_error_handlers(app)
     minimum = parse_contract_version(settings.min_contract_version)

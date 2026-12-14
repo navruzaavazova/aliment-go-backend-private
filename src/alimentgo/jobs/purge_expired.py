@@ -4,7 +4,6 @@
 """
 
 import asyncio
-from datetime import timedelta
 
 import structlog
 
@@ -17,7 +16,7 @@ from alimentgo.core.logging.setup import configure_logging
 
 async def run(settings: Settings) -> int:
     database = Database.from_settings(settings)
-    store = IdempotencyStore(ttl=timedelta(hours=settings.idempotency_ttl_hours))
+    store = IdempotencyStore.from_settings(settings)
     try:
         async with database.session() as session, session.begin():
             return await store.purge_expired(session)

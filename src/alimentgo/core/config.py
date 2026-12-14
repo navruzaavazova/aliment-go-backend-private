@@ -1,10 +1,15 @@
-"""Конфиг окружения. Значения — только из переменных окружения (nfr.md §3): секретов по умолчанию нет."""
+"""Конфиг окружения. Значения — только из переменных окружения (nfr.md §3): секретов по умолчанию нет.
 
+Умолчаний, которые открывают больше, чем нужно, тоже нет: `ENV` обязателен (иначе забытый `ENV` на стенде открыл бы
+`/docs`), а `dev` и `prod` не стартуют без БД и ключа хэша почты.
+"""
+
+import json
 from functools import cached_property
 from pathlib import Path
-from typing import Literal
+from typing import Literal, Self
 
-from pydantic import Field, SecretStr, field_validator
+from pydantic import Field, SecretStr, field_validator, model_validator
 from pydantic_settings import BaseSettings, SettingsConfigDict
 
 from alimentgo.core.contract_version import parse_contract_version
@@ -17,9 +22,10 @@ Environment = Literal["local", "test", "dev", "prod"]
 
 
 class Settings(BaseSettings):
-    model_config = SettingsConfigDict(env_file=None, extra="ignore", frozen=True)
+    # Пустая переменная (`LOG_HASH_KEY=` из .env.example) — то же, что её нет: иначе пустая строка прошла бы проверки.
+    model_config = SettingsConfigDict(env_file=None, extra="ignore", frozen=True, env_ignore_empty=True)
 
-    env: Environment = Field(default="local", alias="ENV")
+    env: Environment = Field(alias="ENV")
     log_level: str = Field(default="INFO", alias="LOG_LEVEL")
     spec_dir: Path = Field(default=_REPO_ROOT / "spec", alias="SPEC_DIR")
 
@@ -46,6 +52,25 @@ class Settings(BaseSettings):
         if parse_contract_version(value) is None:
             raise ValueError("MIN_CONTRACT_VERSION — числа через точку, например 0.2")
         return value
+
+    @model_validator(mode="after")
+    def _check_environment(self) -> Self:
+        if self.env in ("dev", "prod"):
+            missing = [
+                name
+                for name, value in (("DATABASE_URL", self.database_url), ("LOG_HASH_KEY", self.log_hash_key))
+                if value is None
+            ]
+            if missing:
+                raise ValueError(f"в окружении {self.env} обязательны: {', '.join(missing)}")
+        if self.jwt_signing_kid is not None:
+            try:
+                kids = json.loads(self.jwt_keys.get_secret_value())
+            except json.JSONDecodeError:
+                kids = {}  # формат JWT_KEYS проверяет KeyRing при старте
+            if not isinstance(kids, dict) or self.jwt_signing_kid not in kids:
+                raise ValueError("JWT_SIGNING_KID — kid из JWT_KEYS")
+        return self
 
     @cached_property
     def spec(self) -> SpecPaths:

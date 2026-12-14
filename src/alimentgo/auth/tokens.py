@@ -18,8 +18,8 @@ from alimentgo.core.http.errors import UNAUTHORIZED, ApiError
 
 ALGORITHM = "HS256"
 # Тип токена в claims: refresh-JWT, подписанный тем же ключом (B2), не пройдёт как access.
-TOKEN_TYPE_CLAIM = "typ"
-ACCESS_TOKEN_TYPE = "access"
+TOKEN_TYPE_CLAIM = "typ"  # noqa: S105 — имя claim, не секрет
+ACCESS_TOKEN_TYPE = "access"  # noqa: S105
 MIN_KEY_BYTES = 32
 MAX_ACTIVE_KEYS = 2
 

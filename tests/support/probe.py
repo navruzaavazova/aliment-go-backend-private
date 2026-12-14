@@ -3,7 +3,6 @@
 import asyncio
 import hashlib
 import uuid
-from datetime import timedelta
 from typing import Annotated, Any
 
 import structlog
@@ -14,11 +13,10 @@ from pydantic import BaseModel, ConfigDict, Field
 from alimentgo.auth.deps import CurrentAccountId
 from alimentgo.core.db.session import DbSession
 from alimentgo.core.http.pagination import Page, decode_cursor, encode_cursor
-from alimentgo.core.idempotency import Fresh, IdempotencyStore
+from alimentgo.core.idempotency import Fresh, Idempotency
 
 router = APIRouter(prefix="/probe")
 _log = structlog.get_logger("tests.probe")
-STORE = IdempotencyStore(ttl=timedelta(hours=24))
 OPERATION = "probeCreate"
 
 
@@ -78,17 +76,18 @@ async def idempotent(
     session: DbSession,
     account_id: CurrentAccountId,
     idempotency_key: Annotated[uuid.UUID, Header(alias="Idempotency-Key")],
+    store: Idempotency,
 ) -> JSONResponse:
     fingerprint = hashlib.sha256(await request.body()).digest()
     async with session.begin():
-        outcome = await STORE.begin(
+        outcome = await store.begin(
             session, account_id=account_id, operation=OPERATION, key=idempotency_key, fingerprint=fingerprint
         )
         if not isinstance(outcome, Fresh):
             return JSONResponse({"id": str(outcome.resource_id), "replay": type(outcome).__name__}, outcome.status)
         await asyncio.sleep(0.05)  # окно для гонки двух запросов с одним ключом
         resource_id = uuid.uuid4()
-        await STORE.complete(
+        await store.complete(
             session,
             account_id=account_id,
             operation=OPERATION,

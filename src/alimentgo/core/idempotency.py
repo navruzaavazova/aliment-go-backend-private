@@ -13,13 +13,16 @@
 from collections.abc import Callable
 from dataclasses import dataclass
 from datetime import UTC, datetime, timedelta
+from typing import Annotated
 from uuid import UUID
 
+from fastapi import Depends, Request
 from sqlalchemy import DateTime, LargeBinary, SmallInteger, String, Uuid, delete, func, select, update
 from sqlalchemy.dialects.postgresql import insert
 from sqlalchemy.ext.asyncio import AsyncSession
 from sqlalchemy.orm import Mapped, mapped_column
 
+from alimentgo.core.config import Settings
 from alimentgo.core.db.base import Base
 
 
@@ -70,6 +73,10 @@ class IdempotencyStore:
     def __init__(self, ttl: timedelta, now: Callable[[], datetime] = _utcnow) -> None:
         self.ttl = ttl
         self.now = now
+
+    @classmethod
+    def from_settings(cls, settings: Settings) -> IdempotencyStore:
+        return cls(ttl=timedelta(hours=settings.idempotency_ttl_hours))
 
     async def begin(
         self,
@@ -131,3 +138,12 @@ class IdempotencyStore:
     async def purge_expired(self, session: AsyncSession) -> int:
         result = await session.execute(delete(IdempotencyKey).where(IdempotencyKey.expires_at <= self.now()))
         return int(result.rowcount or 0)  # type: ignore[attr-defined]
+
+
+def _request_store(request: Request) -> IdempotencyStore:
+    store: IdempotencyStore = request.app.state.idempotency
+    return store
+
+
+# Хранилище собирает `create_app` из настроек (`IDEMPOTENCY_TTL_HOURS`): роутеры B3 и B5 берут его отсюда.
+Idempotency = Annotated[IdempotencyStore, Depends(_request_store)]

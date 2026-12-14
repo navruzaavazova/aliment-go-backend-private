@@ -1,5 +1,7 @@
 """`X-Contract-Version` и `426` (D70, D90 п. 5, D92 п. 6, D96)."""
 
+import json
+
 import httpx
 import pytest
 
@@ -9,7 +11,17 @@ from tests.support.contract import assert_conforms_response
 
 @pytest.mark.parametrize(
     ("raw", "expected"),
-    [("0.2", (0, 2)), ("0.2.0", (0, 2)), (" 1.10 ", (1, 10)), ("0", (0,)), ("abc", None), ("", None), ("0.", None)],
+    [
+        ("0.2", (0, 2)),
+        ("0.2.0", (0, 2)),
+        (" 1.10 ", (1, 10)),
+        ("0", (0,)),
+        ("abc", None),
+        ("", None),
+        ("0.", None),
+        ("9" * 5000, None),
+        ("1.2.3.4.5.6.7", None),
+    ],
 )
 def test_parse(raw: str, expected: tuple[int, ...] | None) -> None:
     assert parse_contract_version(raw) == expected
@@ -42,6 +54,16 @@ async def test_supported_version_is_served(client: httpx.AsyncClient, version: s
 @pytest.mark.parametrize("version", ["0.1", "0.1.9", "0", "abc", "", "0.2-beta", "v0.2"])
 async def test_unsupported_or_unparseable_version_is_426(client: httpx.AsyncClient, version: str) -> None:
     await _assert_upgrade_required(await client.get("/probe/ok", headers={"X-Contract-Version": version}))
+
+
+async def test_huge_version_is_426_in_error_form(client: httpx.AsyncClient, capfd: pytest.CaptureFixture[str]) -> None:
+    """Заголовок из 5000 цифр — `426` в форме договора с `Date`, а не plain-text `500`; событие `request` записано."""
+    capfd.readouterr()
+    response = await client.get("/probe/ok", headers={"X-Contract-Version": "9" * 5000})
+    await _assert_upgrade_required(response)
+    assert "date" in response.headers
+    events = [json.loads(line) for line in capfd.readouterr().out.splitlines() if line.startswith("{")]
+    assert [e["contract_version"] for e in events if e["event"] == "request"] == ["invalid"]
 
 
 async def test_426_before_auth(client: httpx.AsyncClient) -> None:

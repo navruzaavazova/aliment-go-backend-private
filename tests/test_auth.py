@@ -74,7 +74,7 @@ async def test_foreign_signature(client: httpx.AsyncClient) -> None:
 
 async def test_unknown_kid(client: httpx.AsyncClient, key_ring: KeyRing) -> None:
     token = jwt.encode(
-        {"sub": str(ACCOUNT), "exp": datetime.now(UTC) + timedelta(minutes=5)},
+        {"sub": str(ACCOUNT), "typ": "access", "exp": datetime.now(UTC) + timedelta(minutes=5)},
         key_ring.keys[KID_CURRENT],
         algorithm="HS256",
         headers={"kid": "unknown"},
@@ -85,9 +85,11 @@ async def test_unknown_kid(client: httpx.AsyncClient, key_ring: KeyRing) -> None
 @pytest.mark.parametrize(
     "claims",
     [
-        {"sub": str(ACCOUNT)},  # нет exp
-        {"exp": 4_102_444_800},  # нет sub
-        {"sub": "not-a-uuid", "exp": 4_102_444_800},
+        {"sub": str(ACCOUNT), "typ": "access"},  # нет exp
+        {"exp": 4_102_444_800, "typ": "access"},  # нет sub
+        {"sub": "not-a-uuid", "exp": 4_102_444_800, "typ": "access"},
+        {"sub": str(ACCOUNT), "exp": 4_102_444_800},  # нет typ
+        {"sub": str(ACCOUNT), "exp": 4_102_444_800, "typ": "refresh"},  # refresh тем же ключом
     ],
 )
 async def test_required_claims(client: httpx.AsyncClient, key_ring: KeyRing, claims: dict[str, object]) -> None:
@@ -97,7 +99,10 @@ async def test_required_claims(client: httpx.AsyncClient, key_ring: KeyRing, cla
 
 async def test_alg_none_rejected(client: httpx.AsyncClient) -> None:
     token = jwt.encode(
-        {"sub": str(ACCOUNT), "exp": 4_102_444_800}, None, algorithm="none", headers={"kid": KID_CURRENT}
+        {"sub": str(ACCOUNT), "typ": "access", "exp": 4_102_444_800},
+        None,
+        algorithm="none",
+        headers={"kid": KID_CURRENT},
     )
     await _assert_unauthorized(await client.get("/probe/me", headers=_bearer(token)))
 

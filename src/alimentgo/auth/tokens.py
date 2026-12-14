@@ -17,6 +17,9 @@ import jwt
 from alimentgo.core.http.errors import UNAUTHORIZED, ApiError
 
 ALGORITHM = "HS256"
+# Тип токена в claims: refresh-JWT, подписанный тем же ключом (B2), не пройдёт как access.
+TOKEN_TYPE_CLAIM = "typ"
+ACCESS_TOKEN_TYPE = "access"
 MIN_KEY_BYTES = 32
 MAX_ACTIVE_KEYS = 2
 
@@ -67,7 +70,7 @@ class KeyRing:
 
 
 def verify_access_token(token: str, ring: KeyRing, *, leeway_sec: int = 0) -> AccessClaims:
-    """Подпись ключом по `kid`, срок `exp`, `sub` — UUID аккаунта. Любой провал — `401`."""
+    """Подпись ключом по `kid`, срок `exp`, `typ` — `access`, `sub` — UUID аккаунта. Любой провал — `401`."""
     try:
         header = jwt.get_unverified_header(token)
     except jwt.PyJWTError as exc:
@@ -80,9 +83,11 @@ def verify_access_token(token: str, ring: KeyRing, *, leeway_sec: int = 0) -> Ac
             token,
             ring.keys[kid],
             algorithms=[ALGORITHM],
-            options={"require": ["exp", "sub"]},
+            options={"require": ["exp", "sub", TOKEN_TYPE_CLAIM]},
             leeway=leeway_sec,
         )
+        if payload[TOKEN_TYPE_CLAIM] != ACCESS_TOKEN_TYPE:
+            raise Unauthorized()
         account_id = UUID(str(payload["sub"]))
     except (jwt.PyJWTError, ValueError) as exc:
         raise Unauthorized() from exc
@@ -92,5 +97,5 @@ def verify_access_token(token: str, ring: KeyRing, *, leeway_sec: int = 0) -> Ac
 def sign_access_token(account_id: UUID, ring: KeyRing, *, kid: str, ttl: timedelta, now: datetime | None = None) -> str:
     """Подпись access-токена. Выдача пары — B2; в B0 — для тестов."""
     issued = now or datetime.now(UTC)
-    claims = {"sub": str(account_id), "iat": issued, "exp": issued + ttl}
+    claims = {"sub": str(account_id), "typ": ACCESS_TOKEN_TYPE, "iat": issued, "exp": issued + ttl}
     return jwt.encode(claims, ring.keys[kid], algorithm=ALGORITHM, headers={"kid": kid})

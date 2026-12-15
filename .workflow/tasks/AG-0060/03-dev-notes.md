@@ -13,7 +13,7 @@
   - `router.py`: `GET /question-bank` (`CurrentAccountId`) и `GET /guides/{guide_id}` (без авторизации,
     `404 guide_not_found`); ответ — байты из памяти;
   - `main.py`: справочники грузятся до сборки приложения, `app.state.references`, роутер под `/api/v1`.
-- **Шаги 7–8** — `tests/test_reference_api.py` (18), `tests/test_reference_store.py` (11).
+- **Шаги 7–8** — `tests/test_reference_api.py` (18), `tests/test_reference_store.py` (11; после ревью — 13).
 - **Шаг 10 — спека**, 2 коммита на `tech/AG-0060` спеки (`c4d492d`, `eb15920`):
   - `openapi.yaml` — `x-status: confirmed` у `getQuestionBank` и `getGuideFile`, строка шапки про статусы;
   - `confirmation.md` §1 и §3;
@@ -78,3 +78,20 @@
 - ⚠️ В моке `500` у `/question-bank` — `{"detail": "Internal Server Error"}`, у `/guides` — код `internal`; сервер
   отдаёт `500 internal_error` в форме `Error` (B0). `500` в договоре операций нет — правка мока в стыковке B9.
 - `401` удалённого аккаунта — B2. `getCatalog`, `getMeta` — followups §39.
+
+## Исправления по ревью (итерация 1)
+- **Критичное (указатель `spec/` на ветке задачи)** — не дефект кода, а условие мержа: спеку мержить merge-коммитом
+  вместе с PR приложения, затем поднять `spec/` на `staging` спеки здесь и в приложении. Передано владельцу.
+- **PDF без версии** — файл закреплён в `PUBLISHED_SHA256`, тест `test_served_guides_are_pinned` требует хэш
+  у каждого файла `GUIDES`; D97 п. 3, `reference.md` §2, followups §39 — инвалидация кэша PDF к B9.
+- `mocks.md` §6 — расхождение запасного `500` мока: 25 роутов `{"detail": "Internal Server Error"}`, у `/guides`
+  код `internal`.
+- `getCatalog` в `confirmation.md` §3 и сводке `roadmap.md` — ещё Q47 (3), Q49 (2); бриф `README.md` §6 — D97
+  и вопросы каталога.
+- `decisions.md` — заголовок D1–D97; D97 и Q122 — точнее про тексты мока (цифры сверены по моку: 40 позиций,
+  `always` у всех, пустой `purpose` у 22); довод Q122 — запреты 5, 9 вместо D90 п. 7.
+- `spec-repo.md` §4 и `Dockerfile` — `docs/client/` обязателен в образе.
+- `roadmap.md` B9 п. 7 (`ContractVersion` `required: false`) — к задаче каталога; то же в followups §39.
+- Коммиты: спека `403274e`, приложение `9293ba2`, бэкенд `589f84f`, `c98cadd`.
+- Проверка: `make check` — **164 passed, 37 skipped**; `make gen` без диффа; `contract_test` приложения на `403274e` —
+  42 passed.

@@ -1,0 +1,49 @@
+# Стенд dev (nfr.md §4): только синтетические данные. Поднимается задачей стенда B0 (D96):
+# ВМ Yandex Cloud, образ из Container Registry, окружение — из Lockbox в файлы на ВМ (не в репозитории):
+#   /etc/alimentgo/db.env  — только POSTGRES_* (контейнер db);
+#   /etc/alimentgo/app.env — окружение приложения (контейнер api).
+# Запуск: docker compose -f compose.dev.yaml --env-file /etc/alimentgo/app.env up -d
+# (--env-file — для подстановки ${…}: migrate получает только DATABASE_URL, а не все секреты приложения).
+# Логи — journald; срок 14 дней (MaxRetentionSec=14day в journald.conf ВМ) настраивает задача стенда.
+x-app: &app
+  image: ${ALIMENTGO_IMAGE:?образ из Container Registry}
+  restart: unless-stopped
+  logging:
+    driver: journald
+
+services:
+  db:
+    image: postgres:17
+    env_file: /etc/alimentgo/db.env
+    restart: unless-stopped
+    volumes:
+      - pgdata:/var/lib/postgresql/data
+    logging:
+      driver: journald
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U $${POSTGRES_USER} -d $${POSTGRES_DB}"]
+      interval: 5s
+      timeout: 3s
+      retries: 30
+
+  migrate:
+    <<: *app
+    restart: "no"
+    environment:
+      DATABASE_URL: ${DATABASE_URL:?DATABASE_URL — из /etc/alimentgo/app.env через --env-file}
+    command: ["alembic", "upgrade", "head"]
+    depends_on:
+      db:
+        condition: service_healthy
+
+  api:
+    <<: *app
+    env_file: /etc/alimentgo/app.env
+    ports:
+      - "127.0.0.1:8000:8000" # наружу — через обратный прокси с TLS (задача стенда)
+    depends_on:
+      migrate:
+        condition: service_completed_successfully
+
+volumes:
+  pgdata:

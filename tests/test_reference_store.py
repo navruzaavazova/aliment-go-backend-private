@@ -52,6 +52,12 @@ def test_served_version_is_pinned() -> None:
     assert f"question_bank/{QUESTION_BANK_VERSION}.json" in PUBLISHED_SHA256
 
 
+def test_served_guides_are_pinned() -> None:
+    """Справочный PDF без версии: подмена файла должна быть видна в PR бэкенда, а не пройти молча."""
+    for name in GUIDES.values():
+        assert f"docs/client/{name}" in PUBLISHED_SHA256
+
+
 @pytest.mark.parametrize("relative", sorted(PUBLISHED_SHA256))
 def test_published_file_is_unchanged(relative: str) -> None:
     """Правка файла под той же версией — красный CI: клиент с этой версией в кэше правку не увидит.

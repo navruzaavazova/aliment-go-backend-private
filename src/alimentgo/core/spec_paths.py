@@ -53,8 +53,25 @@ class SpecPaths:
         return self.contract_dir / "vectors" / "deadlines.schema.json"
 
     @property
+    def question_schema(self) -> Path:
+        return self.contract_dir / "question.schema.json"
+
+    @property
     def openapi(self) -> Path:
         return self.root / "docs" / "api" / "openapi.yaml"
+
+    @property
+    def question_bank_dir(self) -> Path:
+        return self.root / "question_bank"
+
+    def question_bank(self, version: str) -> Path:
+        """`question_bank/<версия>.json` — банк вопросов клиента (D74, D89)."""
+        return self.question_bank_dir / f"{version}.json"
+
+    @property
+    def client_docs_dir(self) -> Path:
+        """`docs/client/` — материалы клиента как есть, источник справочных PDF (D83)."""
+        return self.root / "docs" / "client"
 
     def contract_version(self) -> str:
         return self.contract_version_file.read_text(encoding="utf-8").strip()

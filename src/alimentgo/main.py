@@ -6,6 +6,7 @@ from contextlib import asynccontextmanager
 from fastapi import APIRouter, FastAPI
 
 from alimentgo.auth.tokens import KeyRing
+from alimentgo.contract.schemas import ContractSchemas
 from alimentgo.core.config import Settings
 from alimentgo.core.contract_version import parse_contract_version
 from alimentgo.core.db.session import Database
@@ -19,6 +20,8 @@ from alimentgo.core.http.middleware import (
 from alimentgo.core.idempotency import IdempotencyStore
 from alimentgo.core.logging.pii import PiiRedactor
 from alimentgo.core.logging.setup import configure_logging
+from alimentgo.reference.router import router as reference_router
+from alimentgo.reference.store import ReferenceStore
 
 API_PREFIX = "/api/v1"
 
@@ -27,6 +30,8 @@ def create_app(settings: Settings | None = None, *, extra_routers: Iterable[APIR
     settings = settings or Settings()  # значения — из окружения
     spec = settings.spec  # нет spec/ — громкое падение при старте
     configure_logging(settings.log_level, PiiRedactor.from_schema(spec.facts_schema))
+    # Справочники — до сборки приложения: невалидный файл спеки роняет старт, а не запрос клиента (D60).
+    references = ReferenceStore.load(spec, ContractSchemas.load(spec))
 
     database = Database.from_settings(settings)
 
@@ -48,6 +53,7 @@ def create_app(settings: Settings | None = None, *, extra_routers: Iterable[APIR
     app.state.database = database
     app.state.key_ring = KeyRing.from_json(settings.jwt_keys.get_secret_value())
     app.state.idempotency = IdempotencyStore.from_settings(settings)
+    app.state.references = references
 
     install_error_handlers(app)
     minimum = parse_contract_version(settings.min_contract_version)
@@ -63,6 +69,7 @@ def create_app(settings: Settings | None = None, *, extra_routers: Iterable[APIR
         """Служебная проверка живости для деплоя (D96): вне договора, без авторизации и БД."""
         return {"status": "ok"}
 
+    app.include_router(reference_router, prefix=API_PREFIX)
     for router in extra_routers:
         app.include_router(router)
     return app

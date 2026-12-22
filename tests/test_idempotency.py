@@ -10,13 +10,19 @@ from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker, create_asyn
 
 from alimentgo.auth.tokens import KeyRing, sign_access_token
 from alimentgo.core.idempotency import Fresh, IdempotencyStore, Mismatch, Replay
-from tests.conftest import KID_CURRENT
+from tests.support.accounts import create_account
+from tests.support.keys import KID_CURRENT
 from tests.support.probe import OPERATION
-
-pytestmark = pytest.mark.usefixtures("clean_database")
 
 ALICE = uuid.UUID("00000000-0000-4000-8000-00000000000a")
 BOB = uuid.UUID("00000000-0000-4000-8000-00000000000b")
+
+
+@pytest.fixture(autouse=True)
+def _accounts(clean_database: str) -> None:
+    """Ключ идемпотентности ссылается на аккаунт (внешний ключ, удаление вместе с аккаунтом)."""
+    create_account(clean_database, account_id=ALICE)
+    create_account(clean_database, account_id=BOB)
 
 
 def _headers(ring: KeyRing, account: uuid.UUID, key: str) -> dict[str, str]:
@@ -107,3 +113,19 @@ async def test_expired_key_is_fresh_and_purged(clean_database: str) -> None:
             assert isinstance(await begin(session), Fresh)
     finally:
         await engine.dispose()
+
+
+async def test_keys_are_deleted_with_account(client: httpx.AsyncClient, key_ring: KeyRing, clean_database: str) -> None:
+    """Внешний ключ `ON DELETE CASCADE`: физическое удаление аккаунта уносит его ключи (D70, D71)."""
+    from sqlalchemy import create_engine, text
+
+    await client.post("/probe/idempotent", json={}, headers=_headers(key_ring, ALICE, str(uuid.uuid4())))
+    await client.post("/probe/idempotent", json={}, headers=_headers(key_ring, BOB, str(uuid.uuid4())))
+    engine = create_engine(clean_database)
+    try:
+        with engine.begin() as connection:
+            connection.execute(text("DELETE FROM accounts WHERE id = :id"), {"id": ALICE})
+            owners = connection.execute(text("SELECT account_id FROM idempotency_keys")).scalars().all()
+    finally:
+        engine.dispose()
+    assert owners == [BOB]

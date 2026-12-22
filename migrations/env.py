@@ -6,8 +6,10 @@ from logging.config import fileConfig
 from alembic import context
 from sqlalchemy import create_engine, pool
 
+from alimentgo.auth import models as auth_models  # noqa: F401
 from alimentgo.core.db.base import Base
-from alimentgo.core.idempotency import IdempotencyKey  # noqa: F401 — регистрирует таблицу в metadata
+from alimentgo.core.idempotency import IdempotencyKey  # noqa: F401 — регистрирует таблицы в metadata
+from alimentgo.core.rate_limit import RateLimitRow  # noqa: F401
 
 config = context.config
 # CLI пишет шаги миграций (`alembic.ini`, логгер alembic). Вызов из кода (тесты) передаёт

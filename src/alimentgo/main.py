@@ -5,11 +5,14 @@ from contextlib import asynccontextmanager
 
 from fastapi import APIRouter, FastAPI
 
+from alimentgo.auth.passwords import PasswordHasher
 from alimentgo.auth.tokens import KeyRing
 from alimentgo.contract.schemas import ContractSchemas
+from alimentgo.core.clock import Clock, utcnow
 from alimentgo.core.config import Settings
 from alimentgo.core.contract_version import parse_contract_version
 from alimentgo.core.db.session import Database
+from alimentgo.core.http.client_ip import install_proxy_headers
 from alimentgo.core.http.errors import install_error_handlers
 from alimentgo.core.http.middleware import (
     CatchAllMiddleware,
@@ -20,13 +23,20 @@ from alimentgo.core.http.middleware import (
 from alimentgo.core.idempotency import IdempotencyStore
 from alimentgo.core.logging.pii import PiiRedactor
 from alimentgo.core.logging.setup import configure_logging
+from alimentgo.core.rate_limit import RateLimiter
 from alimentgo.reference.router import router as reference_router
 from alimentgo.reference.store import ReferenceStore
 
 API_PREFIX = "/api/v1"
 
 
-def create_app(settings: Settings | None = None, *, extra_routers: Iterable[APIRouter] = ()) -> FastAPI:
+def create_app(
+    settings: Settings | None = None,
+    *,
+    extra_routers: Iterable[APIRouter] = (),
+    clock: Clock | None = None,
+) -> FastAPI:
+    """`clock` — подмена часов в тестах; по умолчанию — `utcnow`."""
     settings = settings or Settings()  # значения — из окружения
     spec = settings.spec  # нет spec/ — громкое падение при старте
     configure_logging(settings.log_level, PiiRedactor.from_schema(spec.facts_schema))
@@ -52,7 +62,10 @@ def create_app(settings: Settings | None = None, *, extra_routers: Iterable[APIR
     app.state.settings = settings
     app.state.database = database
     app.state.key_ring = KeyRing.from_json(settings.jwt_keys.get_secret_value())
-    app.state.idempotency = IdempotencyStore.from_settings(settings)
+    app.state.clock = clock or utcnow
+    app.state.idempotency = IdempotencyStore.from_settings(settings, now=app.state.clock)
+    app.state.passwords = PasswordHasher()
+    app.state.rate_limiter = RateLimiter()
     app.state.references = references
 
     install_error_handlers(app)
@@ -63,6 +76,7 @@ def create_app(settings: Settings | None = None, *, extra_routers: Iterable[APIR
     app.add_middleware(ContractVersionMiddleware, minimum=minimum)
     app.add_middleware(RequestLogMiddleware)
     app.add_middleware(DateHeaderMiddleware)
+    install_proxy_headers(app, settings.forwarded_allow_ips_list)  # самый внешний: IP клиента — до всех слоёв
 
     @app.get("/healthz", include_in_schema=False)
     async def healthz() -> dict[str, str]:

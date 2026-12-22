@@ -20,6 +20,7 @@ def main() -> None:
         "JWT_KEYS": "'" + json.dumps({kid: base64.b64encode(secrets.token_bytes(32)).decode()}) + "'",
         "JWT_SIGNING_KID": kid,
         "LOG_HASH_KEY": secrets.token_hex(32),
+        "AUTH_HMAC_KEY": secrets.token_hex(32),
     }
     lines = []
     for line in (REPO / ".env.example").read_text(encoding="utf-8").splitlines():

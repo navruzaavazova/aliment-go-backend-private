@@ -41,6 +41,9 @@ services:
     env_file: /etc/alimentgo/app.env
     ports:
       - "127.0.0.1:8000:8000" # наружу — через обратный прокси с TLS (задача стенда)
+    # FORWARDED_ALLOW_IPS в app.env — адрес обратного прокси стенда, каким его видит контейнер (шлюз моста Docker);
+    # без него сервер не стартует, с чужим адресом — все клиенты в одной корзине лимита (задача стенда B0 п. 4).
+    # Лог прокси — без query: в ссылке сброса пароля токен.
     depends_on:
       migrate:
         condition: service_completed_successfully

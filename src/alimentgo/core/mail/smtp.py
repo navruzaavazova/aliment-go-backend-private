@@ -2,14 +2,26 @@
 локально — Mailpit без TLS. Соединение — на письмо: писем мало, держать пул незачем.
 
 Исходы (domain/auth.md §9 — `503` только на явный отказ):
-- ответ 4xx/5xx (в том числе `454` — квота Postbox, `535` — ключ), отказ соединения, TLS, таймаут **до** передачи
-  письма — `MailUnavailableError`;
-- таймаут или разрыв после команды `DATA` — исход неизвестен: письмо могло уйти, считаем отправленным, `warning`.
+- письмо не собрать (адрес с не-ASCII локальной частью: SMTPUTF8 не поддержан, ⏳ решение владельца; любой сбой
+  сборки), ответ 4xx/5xx (в том числе `454` — квота Postbox, `535` — ключ), отказ соединения, TLS, дедлайн
+  **до** команды `DATA` — `MailUnavailableError`;
+- дедлайн или разрыв на этапе `DATA` — исход неизвестен: письмо могло уйти, считаем отправленным, `warning`.
+  Сюда же попадает и ожидание `354`, когда тело ещё не ушло: `aiosmtplib.data()` не разделяет команду и тело,
+  а разбирать протокол вручную ради редкого случая не стоит. Худший исход — `202` без письма: человек нажмёт
+  «Отправить ещё раз» через 60 с.
+
+Дедлайн — **один на всё письмо** (`SMTP_TIMEOUT_SEC`): connect, EHLO, STARTTLS, AUTH, MAIL, RCPT, DATA. Таймаут
+`aiosmtplib` действует на каждую команду, и медленный сервер растянул бы отправку до ~8 × таймаут. Письмо уходит
+внутри транзакции операции (откат при `503`), поэтому дедлайн ограничивает и время, пока держатся блокировки строк
+и соединение пула.
+
+Домен адреса — в IDNA (`пример.рф` → `xn--e1afmkfd.xn--p1ai`) и в конверте, и в `To`. Почта в БД — как ввели.
 
 В лог — ID письма, длительность, исход, класс исключения и SMTP-код. `str(exc)` aiosmtplib несёт адрес получателя —
 не логируется.
 """
 
+import asyncio
 import time
 from email.message import EmailMessage
 from email.policy import SMTP as SMTP_POLICY
@@ -17,6 +29,7 @@ from email.utils import formataddr, formatdate, make_msgid
 
 import aiosmtplib
 import structlog
+from email_validator import EmailNotValidError, validate_email
 
 from alimentgo.core.config import Settings
 from alimentgo.core.mail.port import MailUnavailableError, OutgoingMail
@@ -26,11 +39,29 @@ SENDER_NAME = "AlimentGo"  # texts.md §1, mail.from.name (`.arb` authWordmark)
 _log = structlog.get_logger("alimentgo.mail")
 
 
-def build_message(mail: OutgoingMail, sender: str) -> EmailMessage:
-    """`multipart/alternative`: plain-text и HTML с одним содержанием (texts.md §2). `Reply-To` нет (texts.md §1)."""
+class NonAsciiAddressError(ValueError):
+    """Локальная часть адреса не ASCII: без SMTPUTF8 письмо не отправить (⏳ решение владельца)."""
+
+
+def ascii_address(address: str) -> str:
+    """Адрес для конверта и `To`: домен — IDNA (как `EmailStr`, IDNA 2008), локальная часть — только ASCII."""
+    try:
+        validated = validate_email(address, check_deliverability=False)
+    except EmailNotValidError:
+        raise ValueError("адрес не разобран") from None  # текст исключения без адреса
+    if validated.ascii_email is None:
+        raise NonAsciiAddressError("локальная часть не ASCII")
+    return validated.ascii_email
+
+
+def build_message(mail: OutgoingMail, sender: str, to: str) -> EmailMessage:
+    """`multipart/alternative`: plain-text и HTML с одним содержанием (texts.md §2). `Reply-To` нет (texts.md §1).
+
+    `to` — ASCII-адрес (`ascii_address`).
+    """
     message = EmailMessage(policy=SMTP_POLICY)
     message["From"] = formataddr((SENDER_NAME, sender))
-    message["To"] = mail.to
+    message["To"] = to
     message["Subject"] = mail.subject
     message["Date"] = formatdate(usegmt=True)
     message["Message-ID"] = make_msgid(domain=sender.rsplit("@", 1)[1])
@@ -86,27 +117,35 @@ class SmtpMailSender:
 
     async def send(self, mail: OutgoingMail) -> None:
         started = time.perf_counter()
-        payload = build_message(mail, self.sender).as_bytes()
+        stage = "build"
+        try:
+            to = ascii_address(mail.to)
+            payload = build_message(mail, self.sender, to).as_bytes()
+        except Exception as exc:  # noqa: BLE001 — любой сбой сборки (HeaderWriteError, UnicodeError, …) — отказ
+            self._log("failed", mail, started, exc, stage)
+            raise MailUnavailableError(type(exc).__name__) from None
         client = self._client()
         stage = "connect"
         try:
-            await client.connect()  # STARTTLS и логин — внутри, если заданы
-            stage = "envelope"
-            await client.mail(self.sender)
-            await client.rcpt(mail.to)
-            stage = "data"
-            await client.data(payload)
+            async with asyncio.timeout(self.timeout_sec):  # один дедлайн на всё письмо, а не на команду
+                await client.connect()  # STARTTLS и логин — внутри, если заданы
+                stage = "envelope"
+                await client.mail(self.sender)
+                await client.rcpt(to)
+                stage = "data"
+                await client.data(payload)
         except aiosmtplib.SMTPResponseException as exc:
             self._log("refused", mail, started, exc, stage, smtp_code=exc.code)
             raise MailUnavailableError(f"SMTP {exc.code}") from None
-        except (aiosmtplib.SMTPTimeoutError, aiosmtplib.SMTPServerDisconnected) as exc:
+        except (TimeoutError, aiosmtplib.SMTPTimeoutError, aiosmtplib.SMTPServerDisconnected) as exc:
             if stage == "data":
-                # Письмо передано, ответа нет: могло уйти. Повтор дал бы второе письмо с другим кодом.
+                # Этап DATA: письмо могло уйти (или ещё ждали `354` — не различаем). Повтор дал бы второе письмо
+                # с другим кодом, поэтому считаем отправленным.
                 self._log("uncertain", mail, started, exc, stage)
                 return
             self._log("failed", mail, started, exc, stage)
             raise MailUnavailableError(type(exc).__name__) from None
-        except (aiosmtplib.SMTPException, OSError, UnicodeError) as exc:
+        except (aiosmtplib.SMTPException, OSError, UnicodeError, ValueError) as exc:
             self._log("failed", mail, started, exc, stage)
             raise MailUnavailableError(type(exc).__name__) from None
         finally:

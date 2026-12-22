@@ -1,22 +1,21 @@
 """Письма (texts.md §1–§2, версия 1) и отправка по SMTP (D98): тексты дословно, числа — из политики, исходы SMTP."""
 
-import asyncio
 import email
 import json
 import re
+import time
 from collections.abc import AsyncIterator
-from dataclasses import dataclass, field
 from email.message import Message
 from email.policy import default as default_policy
 
 import pytest
 
 from alimentgo.auth import policy, texts
-from alimentgo.core.mail import MailUnavailableError, SmtpMailSender
+from alimentgo.core.mail import MailUnavailableError, OutgoingMail, SmtpMailSender
 from tests.support.contract import contract_schemas
+from tests.support.smtp import SENDER, FakeSmtpServer, running_smtp_server, smtp_sender
 
 TO = "user-mail@example.com"
-SENDER = "no-reply@aliment-go.example"
 
 
 def _lines(value: str) -> set[str]:
@@ -94,64 +93,14 @@ def test_ru_days(n: int, expected: str) -> None:
 # --- SMTP ----------------------------------------------------------------------------------------------------------
 
 
-@dataclass
-class FakeSmtpServer:
-    """Мини-SMTP на localhost: режимы отказа и молчания для исходов D98."""
-
-    mode: str = "ok"
-    received: list[bytes] = field(default_factory=list)
-    port: int = 0
-
-    async def handle(self, reader: asyncio.StreamReader, writer: asyncio.StreamWriter) -> None:
-        try:
-            if self.mode == "hang_connect":
-                await asyncio.sleep(1)
-                return
-            writer.write(b"220 fake ready\r\n")
-            await writer.drain()
-            while line := await reader.readline():
-                command = line.decode("ascii", "replace").strip().upper()
-                if command.startswith(("EHLO", "HELO")):
-                    writer.write(b"250 fake\r\n")
-                elif command.startswith("MAIL"):
-                    writer.write(b"454 Throttling failure\r\n" if self.mode == "refuse_mail" else b"250 ok\r\n")
-                elif command.startswith("RCPT"):
-                    writer.write(b"250 ok\r\n")
-                elif command == "DATA":
-                    writer.write(b"354 go ahead\r\n")
-                    await writer.drain()
-                    chunks = []
-                    while (chunk := await reader.readline()) not in (b".\r\n", b""):
-                        chunks.append(chunk)
-                    self.received.append(b"".join(chunks))
-                    if self.mode == "hang_data":
-                        await asyncio.sleep(1)
-                        return
-                    writer.write(b"554 rejected\r\n" if self.mode == "refuse_data" else b"250 queued\r\n")
-                elif command == "QUIT":
-                    writer.write(b"221 bye\r\n")
-                    await writer.drain()
-                    return
-                else:
-                    writer.write(b"250 ok\r\n")
-                await writer.drain()
-        finally:
-            writer.close()
-
-
 @pytest.fixture
 async def smtp_server() -> AsyncIterator[FakeSmtpServer]:
-    fake = FakeSmtpServer()
-    server = await asyncio.start_server(fake.handle, "127.0.0.1", 0)
-    fake.port = server.sockets[0].getsockname()[1]
-    yield fake
-    server.close()
+    async with running_smtp_server() as fake:
+        yield fake
 
 
 def _sender(port: int) -> SmtpMailSender:
-    return SmtpMailSender(
-        sender=SENDER, host="127.0.0.1", port=port, username=None, password=None, security="none", timeout_sec=0.3
-    )
+    return smtp_sender(port)
 
 
 def _parse(raw: bytes) -> Message:
@@ -190,6 +139,41 @@ async def test_smtp_timeout_after_data_counts_as_sent(smtp_server: FakeSmtpServe
     assert len(smtp_server.received) == 1
 
 
+def _to(address: str) -> OutgoingMail:
+    return texts.code_mail(address, "012345")
+
+
+async def test_smtp_idn_domain_goes_as_punycode(smtp_server: FakeSmtpServer) -> None:
+    """Домен `.рф` — IDNA и в конверте, и в `To`: без SMTPUTF8 иначе `To` уходит битым (`=?utf-8?b?…?=`)."""
+    await _sender(smtp_server.port).send(_to("user@пример.рф"))
+    assert smtp_server.rcpt == ["user@xn--e1afmkfd.xn--p1ai"]
+    assert _parse(smtp_server.received[0])["To"] == "user@xn--e1afmkfd.xn--p1ai"
+
+
+@pytest.mark.parametrize("address", ["пользователь@example.com", "пользователь@пример.рф", "not-an-address"])
+async def test_smtp_unbuildable_address_is_unavailable(smtp_server: FakeSmtpServer, address: str) -> None:
+    """Локальная часть не ASCII — SMTPUTF8 не поддержан (⏳ решение владельца): отказ до соединения, а не `500`."""
+    with pytest.raises(MailUnavailableError):
+        await _sender(smtp_server.port).send(_to(address))
+    assert smtp_server.connections == 0
+
+
+async def test_smtp_deadline_is_per_mail_not_per_command(smtp_server: FakeSmtpServer) -> None:
+    """Каждый ответ — 0,15 с при дедлайне 0,3 с: по командам прошло бы (~0,75 с), дедлайн на письмо — отказ."""
+    smtp_server.mode, smtp_server.delay_sec = "slow", 0.15
+    started = time.perf_counter()
+    with pytest.raises(MailUnavailableError):
+        await _sender(smtp_server.port).send(MAILS["code"])
+    assert time.perf_counter() - started < 0.45
+    assert smtp_server.received == []
+
+
+async def test_smtp_slow_but_within_deadline_is_sent(smtp_server: FakeSmtpServer) -> None:
+    smtp_server.mode, smtp_server.delay_sec = "slow", 0.02
+    await smtp_sender(smtp_server.port, timeout_sec=1).send(MAILS["code"])
+    assert len(smtp_server.received) == 1
+
+
 @pytest.mark.usefixtures("app")  # create_app настраивает логи
 async def test_smtp_log_has_no_address_subject_or_code(
     smtp_server: FakeSmtpServer, capfd: pytest.CaptureFixture[str]
@@ -199,11 +183,14 @@ async def test_smtp_log_has_no_address_subject_or_code(
     smtp_server.mode = "refuse_mail"
     with pytest.raises(MailUnavailableError):
         await _sender(smtp_server.port).send(MAILS["code"])
+    with pytest.raises(MailUnavailableError):
+        await _sender(smtp_server.port).send(_to("пользователь@пример.рф"))
     captured = capfd.readouterr().out
     events = [json.loads(line) for line in captured.splitlines() if line.startswith("{")]
-    assert [(e["outcome"], e.get("smtp_code")) for e in events if e["event"] == "mail_send"] == [
-        ("sent", None),
-        ("refused", 454),
+    assert [(e["outcome"], e.get("smtp_code"), e["stage"]) for e in events if e["event"] == "mail_send"] == [
+        ("sent", None, "data"),
+        ("refused", 454, "envelope"),
+        ("failed", None, "build"),
     ]
-    for leak in (TO, "user-mail", "012345", texts.MAIL_CODE_SUBJECT):
+    for leak in (TO, "user-mail", "012345", texts.MAIL_CODE_SUBJECT, "пользователь", "пример", "xn--"):
         assert leak not in captured

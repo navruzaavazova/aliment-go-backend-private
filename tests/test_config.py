@@ -5,7 +5,7 @@ import json
 import pytest
 from pydantic import ValidationError
 
-from alimentgo.core.config import Settings
+from alimentgo.core.config import AUTH_HMAC_KEY_MIN_LENGTH, Settings
 from alimentgo.main import create_app
 from tests.conftest import make_settings
 from tests.support.keys import KID_CURRENT
@@ -25,7 +25,7 @@ def test_env_is_required(jwt_keys: dict[str, str], monkeypatch: pytest.MonkeyPat
     monkeypatch.setenv("MIN_CONTRACT_VERSION", "0.2")
     monkeypatch.setenv("JWT_KEYS", json.dumps(jwt_keys))
     monkeypatch.setenv("JWT_SIGNING_KID", KID_CURRENT)
-    monkeypatch.setenv("AUTH_HMAC_KEY", "k")
+    monkeypatch.setenv("AUTH_HMAC_KEY", "k" * 32)
     with pytest.raises(ValidationError, match="ENV"):
         Settings()
     monkeypatch.setenv("ENV", "")  # пустая — то же, что нет
@@ -106,6 +106,13 @@ def test_signing_kid_must_be_in_key_ring(jwt_keys: dict[str, str]) -> None:
 def test_auth_hmac_key_is_required(jwt_keys: dict[str, str]) -> None:
     with pytest.raises(ValidationError, match="AUTH_HMAC_KEY"):
         make_settings(jwt_keys, AUTH_HMAC_KEY=None)
+
+
+def test_auth_hmac_key_min_length(jwt_keys: dict[str, str]) -> None:
+    """Короткий ключ — перебор кодов по утёкшей БД тривиален (ревью AG-0061)."""
+    with pytest.raises(ValidationError, match="AUTH_HMAC_KEY"):
+        make_settings(jwt_keys, AUTH_HMAC_KEY="k" * (AUTH_HMAC_KEY_MIN_LENGTH - 1))
+    assert make_settings(jwt_keys, AUTH_HMAC_KEY="k" * AUTH_HMAC_KEY_MIN_LENGTH).auth_hmac_key
 
 
 def test_idempotency_ttl_comes_from_settings(jwt_keys: dict[str, str]) -> None:

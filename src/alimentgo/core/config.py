@@ -24,6 +24,7 @@ SmtpSecurity = Literal["starttls", "tls", "none"]
 
 STANDS: tuple[Environment, ...] = ("dev", "prod")
 LOCAL_BASE_URL = "http://localhost:8000"
+AUTH_HMAC_KEY_MIN_LENGTH = 32
 # Срок уничтожения удалённого аккаунта до ответа ⏳ Q66: вне prod — умолчание, в prod — только явно.
 DEFAULT_DELETED_ACCOUNT_RETENTION_DAYS = 30
 
@@ -53,7 +54,8 @@ class Settings(BaseSettings):
 
     # Ключ HMAC кода из письма и ключей окон и лимитов (`rate_limits`) — не путать с LOG_HASH_KEY: разные назначения
     # и ротации. Ротация гасит действующие коды и сбрасывает окна; refresh и ссылки сброса не задевает.
-    auth_hmac_key: SecretStr = Field(alias="AUTH_HMAC_KEY")
+    # Не короче 32 символов: коротким ключом миллион кодов по утёкшей БД перебирается мгновенно (`make env` — 64 hex).
+    auth_hmac_key: SecretStr = Field(min_length=AUTH_HMAC_KEY_MIN_LENGTH, alias="AUTH_HMAC_KEY")
 
     idempotency_ttl_hours: int = Field(default=24, ge=1, alias="IDEMPOTENCY_TTL_HOURS")
 

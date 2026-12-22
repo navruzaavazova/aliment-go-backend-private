@@ -55,7 +55,7 @@ def make_settings(jwt_keys: dict[str, str], **overrides: object) -> Settings:
         "JWT_KEYS": json.dumps(jwt_keys),
         "JWT_SIGNING_KID": KID_CURRENT,
         "LOG_HASH_KEY": "test-log-hash-key",
-        "AUTH_HMAC_KEY": "test-auth-hmac-key",
+        "AUTH_HMAC_KEY": "test-auth-hmac-key-synthetic-32-chars",
         **overrides,
     }
     return Settings(**values)  # type: ignore[arg-type]

@@ -73,6 +73,19 @@ async def test_unverified_account_destroyed_after_7_days(
     assert old not in {row[0] for row in _db(clean_database, "SELECT id FROM accounts")}
 
 
+async def test_reregistration_restarts_unverified_ttl(
+    client: httpx.AsyncClient, mail: FakeMailSender, settings: Settings, clock: FakeClock, clean_database: str
+) -> None:
+    """Перерегистрировался на 7-й день — срок считается от последней регистрации, код не пропадёт посреди ввода."""
+    await call(client, "/auth/register", {"email": EMAIL, "password": PASSWORD})
+    clock.advance(policy.UNVERIFIED_TTL - timedelta(minutes=5))
+    assert (await call(client, "/auth/register", {"email": EMAIL, "password": PASSWORD})).status_code == 202
+    clock.advance(minutes=6)  # 7 дней от первой регистрации прошли, код ещё жив
+    assert (await run(settings, clock))["unverified_accounts"] == 0
+    code = mail.last_code(EMAIL)
+    assert (await call(client, "/auth/email/verify", {"email": EMAIL, "code": code})).status_code == 200
+
+
 async def test_deleted_account_destroyed_after_retention(
     client: httpx.AsyncClient, mail: FakeMailSender, settings: Settings, clock: FakeClock, clean_database: str
 ) -> None:

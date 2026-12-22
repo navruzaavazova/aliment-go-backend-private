@@ -168,7 +168,10 @@ class AuthService:
                 session.add(account)
                 await session.flush()
             else:
-                account.password_hash = password_hash  # владельца определит ввод кода (domain/auth.md §2)
+                # Регистрация начинается заново: пароль — новый (владельца определит ввод кода, domain/auth.md §2),
+                # срок до уничтожения (7 дней, D99 п. 7) — от последней регистрации. Отказ почты — откат и этого.
+                account.password_hash = password_hash
+                account.created_at = now
             resend_after = await self._code_with_window(session, account, now)
         return _email_sent(resend_after)
 

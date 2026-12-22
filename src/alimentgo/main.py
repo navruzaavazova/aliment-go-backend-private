@@ -6,6 +6,8 @@ from contextlib import asynccontextmanager
 from fastapi import APIRouter, FastAPI
 
 from alimentgo.auth.passwords import PasswordHasher
+from alimentgo.auth.router import router as auth_router
+from alimentgo.auth.service import AuthService
 from alimentgo.auth.tokens import KeyRing
 from alimentgo.contract.schemas import ContractSchemas
 from alimentgo.core.clock import Clock, utcnow
@@ -73,6 +75,13 @@ def create_app(
         if settings.smtp_host and settings.mail_from
         else UnconfiguredMailSender()
     )
+    app.state.auth = AuthService(
+        settings=settings,
+        passwords=app.state.passwords,
+        limiter=app.state.rate_limiter,
+        mail=app.state.mail,
+        key_ring=app.state.key_ring,
+    )
     app.state.references = references
 
     install_error_handlers(app)
@@ -90,6 +99,7 @@ def create_app(
         """Служебная проверка живости для деплоя (D96): вне договора, без авторизации и БД."""
         return {"status": "ok"}
 
+    app.include_router(auth_router, prefix=API_PREFIX)
     app.include_router(reference_router, prefix=API_PREFIX)
     for router in extra_routers:
         app.include_router(router)

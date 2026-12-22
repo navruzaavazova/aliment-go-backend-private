@@ -8,6 +8,7 @@ import json
 import os
 import secrets
 from collections.abc import AsyncIterator
+from datetime import UTC, datetime
 
 import httpx
 import pytest
@@ -20,7 +21,9 @@ from alimentgo.auth.tokens import KeyRing
 from alimentgo.core.config import Settings
 from alimentgo.main import create_app
 from tests.support import probe
+from tests.support.clock import FakeClock
 from tests.support.keys import KID_CURRENT, KID_PREVIOUS
+from tests.support.mail import FakeMailSender
 from tests.support.paths import REPO, SPEC_DIR
 
 TEST_DATABASE_URL = os.environ.get(
@@ -64,8 +67,19 @@ def settings(jwt_keys: dict[str, str]) -> Settings:
 
 
 @pytest.fixture
-def app(settings: Settings) -> FastAPI:
-    return create_app(settings, extra_routers=[probe.router])
+def clock() -> FakeClock:
+    """Старт — реальное «сейчас»: access-JWT проверяется по настоящему времени (PyJWT), а выдаётся по часам."""
+    return FakeClock(datetime.now(UTC))
+
+
+@pytest.fixture
+def mail() -> FakeMailSender:
+    return FakeMailSender()
+
+
+@pytest.fixture
+def app(settings: Settings, clock: FakeClock, mail: FakeMailSender) -> FastAPI:
+    return create_app(settings, extra_routers=[probe.router], clock=clock, mail_sender=mail)
 
 
 @pytest.fixture

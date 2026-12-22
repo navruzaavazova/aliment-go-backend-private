@@ -12,7 +12,7 @@
 
 import secrets
 from typing import Annotated
-from urllib.parse import parse_qs
+from urllib.parse import parse_qs, quote
 
 import structlog
 from fastapi import APIRouter, Query, Request
@@ -81,6 +81,25 @@ def _parts(request: Request) -> tuple[AuthService, Database, Clock]:
     return state.auth, state.database, state.clock
 
 
+async def read_form(request: Request) -> tuple[bytes, bool]:
+    """Тело формы — не больше `MAX_FORM_BYTES`: читаем поток до лимита и бросаем остаток. `True` — тело длиннее.
+
+    Страница — единственный эндпоинт без схемы и без токена: 100 МБ в `POST` не ложатся в память целиком.
+    """
+    raw = bytearray()
+    async for chunk in request.stream():
+        raw += chunk
+        if len(raw) > MAX_FORM_BYTES:
+            return bytes(raw[:MAX_FORM_BYTES]), True
+    return bytes(raw), False
+
+
+def retry_href(token: str) -> str:
+    """«Попробовать ещё раз» после сбоя `POST`: ссылка из письма (`GET` с токеном), а не пустой `href` — URL `POST`
+    без query открыл бы «Ссылка больше не действует»."""
+    return f"{RESET_PATH}?token={quote(token, safe='')}" if token else ""
+
+
 @router.get(RESET_PATH)
 async def open_reset_page(request: Request, token: Annotated[str, Query()] = "") -> HTMLResponse:
     nonce = secrets.token_urlsafe(16)
@@ -100,8 +119,8 @@ async def open_reset_page(request: Request, token: Annotated[str, Query()] = "")
 async def submit_reset_page(request: Request) -> HTMLResponse:
     nonce = secrets.token_urlsafe(16)
     auth, database, clock = _parts(request)
-    raw = await request.body()
-    fields = parse_qs(raw[:MAX_FORM_BYTES].decode("utf-8", "replace"), keep_blank_values=True)
+    raw, too_long = await read_form(request)
+    fields = parse_qs(raw.decode("utf-8", "replace"), keep_blank_values=True)
     token = fields.get("token", [""])[0]
     password = fields.get("password", [""])[0]
     email: str | None = None
@@ -110,14 +129,14 @@ async def submit_reset_page(request: Request) -> HTMLResponse:
             email = await auth.reset_link_email(session, token=token, now=clock())
             if email is None:
                 return _respond(expired_page(nonce=nonce), nonce)
-            error = password_error(password) if len(raw) <= MAX_FORM_BYTES else PAGE_FORM_ERROR_TOO_LONG
+            error = PAGE_FORM_ERROR_TOO_LONG if too_long else password_error(password)
             if error is not None:  # поле пустое: пароль в HTML не возвращается
                 return _respond(form_page(email=email, token=token, nonce=nonce, error=error), nonce)
             if not await auth.reset_password(session, token=token, password=password, now=clock()):
                 return _respond(expired_page(nonce=nonce), nonce)  # ссылку погасили параллельно
     except Exception as exc:  # noqa: BLE001 — откат: ссылка цела, «Попробовать ещё раз» снова откроет форму
         _log.error("reset_submit_failed", **exception_fields(exc))
-        if email is None:
-            return _respond(error_page(nonce=nonce), nonce)
+        if email is None:  # сломалась проверка ссылки — ссылка цела, повтор открывает её заново
+            return _respond(error_page(nonce=nonce, retry_href=retry_href(token)), nonce)
         return _respond(form_page(email=email, token=token, nonce=nonce, server_error=True), nonce)
     return _respond(done_page(nonce=nonce), nonce)

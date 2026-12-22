@@ -1,6 +1,7 @@
 """Страница нового пароля (texts.md §3, reset-page.html; D90 п. 1, D99): состояния, одна успешная смена гасит ссылку,
 открытие — нет; ошибки не гасят; заголовки безопасности; токен и пароль — не в HTML и не в логах."""
 
+import asyncio
 import re
 from typing import Any
 from urllib.parse import urlsplit
@@ -8,11 +9,12 @@ from urllib.parse import urlsplit
 import httpx
 import pytest
 from sqlalchemy.exc import OperationalError
+from starlette.requests import Request
 
 from alimentgo.auth import policy
 from alimentgo.auth.service import AuthService
 from alimentgo.auth.web import page
-from alimentgo.auth.web.router import PASSWORD_MAX, PASSWORD_MIN
+from alimentgo.auth.web.router import MAX_FORM_BYTES, PASSWORD_MAX, PASSWORD_MIN, read_form
 from tests.support.clock import FakeClock
 from tests.support.contract import contract_schemas
 from tests.support.mail import FakeMailSender
@@ -174,6 +176,60 @@ async def test_failure_on_open(
     assert _state(response) == page.PAGE_ERROR_TITLE_TAG
     assert '<a class="btn" href="">' in response.text
     assert EMAIL not in response.text
+
+
+async def test_failure_on_submit_before_link_check_retries_the_link(
+    client: httpx.AsyncClient, mail: FakeMailSender, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """Сломалась проверка ссылки в `POST`: «Попробовать ещё раз» ведёт на ссылку из письма, а не на URL `POST`."""
+    path, token = await reset_link(client, mail)
+
+    async def broken(*_: Any, **__: Any) -> str:
+        raise OperationalError("SELECT", {}, Exception("db down"))
+
+    monkeypatch.setattr(AuthService, "reset_link_email", broken)
+    response = await submit(client, token, NEW_PASSWORD)
+    assert response.status_code == 500
+    assert _state(response) == page.PAGE_ERROR_TITLE_TAG
+    assert f'<a class="btn" href="{path}">' in response.text
+    monkeypatch.undo()
+    assert _state(await client.get(path)) == page.PAGE_FORM_TITLE_TAG  # ссылка цела
+
+
+async def test_two_submits_with_one_link_change_password_once(client: httpx.AsyncClient, mail: FakeMailSender) -> None:
+    """Гонка двух `POST` одной ссылки: ровно один «Пароль изменён», второй — «устарела» (D99: одна успешная смена)."""
+    _path, token = await reset_link(client, mail)
+    first, second = await asyncio.gather(submit(client, token, NEW_PASSWORD), submit(client, token, "Other-pass-77"))
+    assert sorted((r.status_code, _state(r)) for r in (first, second)) == [
+        (200, page.PAGE_DONE_TITLE_TAG),
+        (410, page.PAGE_EXPIRED_TITLE_TAG),
+    ]
+    winner = NEW_PASSWORD if first.status_code == 200 else "Other-pass-77"
+    assert (await call(client, "/auth/login", {"email": EMAIL, "password": winner})).status_code == 200
+
+
+async def test_too_long_form_keeps_link(client: httpx.AsyncClient, mail: FakeMailSender) -> None:
+    path, token = await reset_link(client, mail)
+    response = await submit(client, token, "Aa1" * MAX_FORM_BYTES)
+    assert response.status_code == 422
+    assert f'<p class="fld-err" id="pw-err">{page.PAGE_FORM_ERROR_TOO_LONG}</p>' in response.text
+    assert _state(await client.get(path)) == page.PAGE_FORM_TITLE_TAG
+
+
+async def test_form_body_is_read_only_up_to_limit() -> None:
+    """Неаутентифицированный `POST` на сотни мегабайт не читается целиком: поток бросаем после лимита."""
+    received = 0
+
+    async def receive() -> dict[str, Any]:
+        nonlocal received
+        received += 1
+        return {"type": "http.request", "body": b"x" * 1024, "more_body": received < 100_000}
+
+    request = Request({"type": "http", "method": "POST", "headers": []}, receive)
+    raw, too_long = await read_form(request)
+    assert too_long
+    assert len(raw) == MAX_FORM_BYTES
+    assert received <= MAX_FORM_BYTES // 1024 + 1
 
 
 async def test_no_contract_header_needed(client: httpx.AsyncClient, mail: FakeMailSender) -> None:

@@ -369,12 +369,13 @@ def expired_page(*, nonce: str) -> Page:
     return Page(410, _document(PAGE_EXPIRED_TITLE_TAG, main, nonce))
 
 
-def error_page(*, nonce: str) -> Page:
-    """Сервер не смог проверить ссылку. Кнопка — ссылка на тот же адрес: повтор работает без JS."""
+def error_page(*, nonce: str, retry_href: str = "") -> Page:
+    """Сервер не смог проверить ссылку. Кнопка — ссылка на тот же адрес (`GET`, пустой `href`) или, после `POST`,
+    на ссылку из письма (`retry_href`): повтор работает без JS."""
     main = f"""  <main class="pg-main pg-main--center">
     {_ICON_ERROR}
     <h1 class="pg-display">{_e(PAGE_ERROR_TITLE)}</h1>
     <p class="pg-text">{_e(PAGE_ERROR_TEXT)}</p>
-    <a class="btn" href="">{_e(PAGE_ERROR_RETRY)}</a>
+    <a class="btn" href="{_e(retry_href)}">{_e(PAGE_ERROR_RETRY)}</a>
   </main>"""
     return Page(500, _document(PAGE_ERROR_TITLE_TAG, main, nonce))

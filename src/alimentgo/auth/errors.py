@@ -64,4 +64,4 @@ class EmailTaken(ApiError):
 
 class MailUnavailable(ApiError):
     def __init__(self) -> None:
-        super().__init__(503, "mail_unavailable", "Mail service is unavailable")
+        super().__init__(503, "mail_unavailable", "Mail service unavailable")

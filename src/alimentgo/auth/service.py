@@ -285,6 +285,46 @@ class AuthService:
             resend_after = window.retry_after_sec()
         return _email_sent(resend_after)
 
+    # --- страница нового пароля (auth/web) ------------------------------------------------------------------------
+
+    async def _reset_link(self, session: AsyncSession, token: str, now: datetime, *, lock: bool) -> Account | None:
+        """Аккаунт действующей ссылки: токен знаком, срок не вышел, аккаунт подтверждён. Иначе `None`."""
+        if not codes.looks_like_token(token):
+            return None
+        query = (
+            select(Account)
+            .join(PasswordReset, PasswordReset.account_id == Account.id)
+            .where(
+                (PasswordReset.token_hash == codes.token_hash(token))
+                & (PasswordReset.expires_at > now)
+                & (Account.status == VERIFIED)
+            )
+        )
+        if lock:
+            query = query.with_for_update()
+        account: Account | None = await session.scalar(query)
+        return account
+
+    async def reset_link_email(self, session: AsyncSession, *, token: str, now: datetime) -> str | None:
+        """Открытие ссылки (`GET`) ничего не меняет: почтовые сканеры ссылку не гасят (D99)."""
+        async with session.begin():
+            account = await self._reset_link(session, token, now, lock=False)
+            return account.email if account else None
+
+    async def reset_password(self, session: AsyncSession, *, token: str, password: str, now: datetime) -> bool:
+        """Одна успешная смена гасит ссылку (D99). Сессии не отзываются (AG-0032). `False` — ссылка не действует."""
+        if not codes.looks_like_token(token):
+            return False
+        password_hash = await self.passwords.hash(password)
+        async with session.begin():
+            account = await self._reset_link(session, token, now, lock=True)
+            if account is None:
+                return False
+            account.password_hash = password_hash
+            await session.execute(delete(PasswordReset).where(PasswordReset.account_id == account.id))
+        _log.info("password_reset", account_id=str(account.id))
+        return True
+
     # --- refreshTokens / logout ------------------------------------------------------------------------------------
 
     async def refresh(self, session: AsyncSession, *, refresh_token: str, now: datetime) -> models.TokenPair:

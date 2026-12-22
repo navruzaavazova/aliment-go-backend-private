@@ -9,6 +9,7 @@ from alimentgo.auth.passwords import PasswordHasher
 from alimentgo.auth.router import router as auth_router
 from alimentgo.auth.service import AuthService
 from alimentgo.auth.tokens import KeyRing
+from alimentgo.auth.web.router import router as reset_page_router
 from alimentgo.contract.schemas import ContractSchemas
 from alimentgo.core.clock import Clock, utcnow
 from alimentgo.core.config import Settings
@@ -101,6 +102,7 @@ def create_app(
 
     app.include_router(auth_router, prefix=API_PREFIX)
     app.include_router(reference_router, prefix=API_PREFIX)
+    app.include_router(reset_page_router)  # веб-страница нового пароля — вне /api/v1 и договора приложения
     for router in extra_routers:
         app.include_router(router)
     return app

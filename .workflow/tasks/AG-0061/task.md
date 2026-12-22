@@ -5,7 +5,7 @@
 - [x] 02 План → `02-plan.md`
 - [x] 03 Разработка → `03-dev-notes.md`
 - [x] 04 Ревью → `04-review.md`
-- [ ] 05 Тестирование → `05-testing.md`
+- [x] 05 Тестирование → `05-testing.md`
 
 ## Описание
 Эпик B2 роадмапа (`spec/docs/backend/roadmap.md`). Девять операций `proposed` → `confirmed`: `register`,

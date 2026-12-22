@@ -23,6 +23,7 @@ from alimentgo.core.http.middleware import (
 from alimentgo.core.idempotency import IdempotencyStore
 from alimentgo.core.logging.pii import PiiRedactor
 from alimentgo.core.logging.setup import configure_logging
+from alimentgo.core.mail import MailSender, SmtpMailSender, UnconfiguredMailSender
 from alimentgo.core.rate_limit import RateLimiter
 from alimentgo.reference.router import router as reference_router
 from alimentgo.reference.store import ReferenceStore
@@ -35,8 +36,9 @@ def create_app(
     *,
     extra_routers: Iterable[APIRouter] = (),
     clock: Clock | None = None,
+    mail_sender: MailSender | None = None,
 ) -> FastAPI:
-    """`clock` — подмена часов в тестах; по умолчанию — `utcnow`."""
+    """`clock` и `mail_sender` — подмены в тестах; по умолчанию — `utcnow` и SMTP из настроек."""
     settings = settings or Settings()  # значения — из окружения
     spec = settings.spec  # нет spec/ — громкое падение при старте
     configure_logging(settings.log_level, PiiRedactor.from_schema(spec.facts_schema))
@@ -66,6 +68,11 @@ def create_app(
     app.state.idempotency = IdempotencyStore.from_settings(settings, now=app.state.clock)
     app.state.passwords = PasswordHasher()
     app.state.rate_limiter = RateLimiter()
+    app.state.mail = mail_sender or (
+        SmtpMailSender.from_settings(settings)
+        if settings.smtp_host and settings.mail_from
+        else UnconfiguredMailSender()
+    )
     app.state.references = references
 
     install_error_handlers(app)

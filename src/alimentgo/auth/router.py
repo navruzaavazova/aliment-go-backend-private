@@ -7,8 +7,10 @@
 from typing import Annotated
 
 from fastapi import APIRouter, BackgroundTasks, Depends, Request, Response
+from pydantic import ValidationError
 
 from alimentgo.auth.deps import CurrentAccountId
+from alimentgo.auth.errors import RefreshInvalid
 from alimentgo.auth.service import AuthService
 from alimentgo.contract import models
 from alimentgo.core.clock import AppClock
@@ -65,16 +67,41 @@ async def request_password_reset(
     return await auth.request_password_reset(session, email=str(body.email), ip=client_ip_key(request), now=clock())
 
 
-@router.post("/auth/refresh", tags=["auth"])
+async def _refresh_token(request: Request) -> str | None:
+    """Тело `refreshTokens` и `logout`, разобранное без `422`: у этих операций в договоре его нет.
+
+    Битый JSON или тело не по схеме — `None`: refresh отвечает `401 refresh_invalid`, logout — `204`
+    (`openapi.yaml`, `domain/auth.md` §3).
+    """
+    try:
+        return models.RefreshTokenRequest.model_validate_json(await request.body()).refresh_token
+    except ValidationError:
+        return None
+
+
+RefreshToken = Annotated[str | None, Depends(_refresh_token)]
+# Тело читается вручную, поэтому в схему фреймворка (справка, D87) оно возвращается явно.
+_REFRESH_BODY = {
+    "requestBody": {
+        "required": True,
+        "content": {"application/json": {"schema": models.RefreshTokenRequest.model_json_schema()}},
+    }
+}
+
+
+@router.post("/auth/refresh", tags=["auth"], openapi_extra=_REFRESH_BODY)
 async def refresh_tokens(
-    body: models.RefreshTokenRequest, session: DbSession, auth: Auth, clock: AppClock
+    refresh_token: RefreshToken, session: DbSession, auth: Auth, clock: AppClock
 ) -> models.TokenPair:
-    return await auth.refresh(session, refresh_token=body.refresh_token, now=clock())
+    if refresh_token is None:
+        raise RefreshInvalid()
+    return await auth.refresh(session, refresh_token=refresh_token, now=clock())
 
 
-@router.post("/auth/logout", status_code=204, response_class=Response, tags=["auth"])
-async def logout(body: models.RefreshTokenRequest, session: DbSession, auth: Auth, clock: AppClock) -> Response:
-    await auth.logout(session, refresh_token=body.refresh_token, now=clock())
+@router.post("/auth/logout", status_code=204, response_class=Response, tags=["auth"], openapi_extra=_REFRESH_BODY)
+async def logout(refresh_token: RefreshToken, session: DbSession, auth: Auth, clock: AppClock) -> Response:
+    if refresh_token is not None:
+        await auth.logout(session, refresh_token=refresh_token, now=clock())
     return Response(status_code=204)
 
 

@@ -479,6 +479,10 @@ async def test_concurrent_refresh_one_wins(client: httpx.AsyncClient, mail: Fake
         *(call(client, "/auth/refresh", {"refresh_token": pair["refresh_token"]}) for _ in range(2))
     )
     assert sorted(r.status_code for r in responses) == [200, 401]
+    # Проигравший — повтор погашенного refresh: цепочка отозвана, пара победителя тоже не работает (D90 п. 2).
+    winner = next(r for r in responses if r.status_code == 200).json()
+    after = await call(client, "/auth/refresh", {"refresh_token": winner["refresh_token"]})
+    assert (after.status_code, detail(after)["code"]) == (401, "refresh_invalid")
 
 
 async def test_refresh_expires(client: httpx.AsyncClient, mail: FakeMailSender, clock: FakeClock) -> None:
@@ -492,6 +496,20 @@ async def test_refresh_and_logout_with_unknown_token(client: httpx.AsyncClient, 
     refresh = await call(client, "/auth/refresh", {"refresh_token": token})
     assert (refresh.status_code, detail(refresh)["code"]) == (401, "refresh_invalid")
     assert (await call(client, "/auth/logout", {"refresh_token": token})).status_code == 204
+
+
+@pytest.mark.parametrize(
+    "content", [b"", b"{}", b"not json", b"[]", b'{"refresh_token": 1}', b'{"token": "x"}'], ids=repr
+)
+async def test_refresh_and_logout_with_invalid_body(client: httpx.AsyncClient, content: bytes) -> None:
+    """`422` в договоре у этих операций нет (AG-0061, тестирование): refresh — `401`, logout — `204`."""
+    headers = {"Content-Type": "application/json"}
+    refresh = await client.post(API + "/auth/refresh", content=content, headers=headers)
+    assert_conforms_operation(refresh, "refreshTokens")
+    assert (refresh.status_code, detail(refresh)["code"]) == (401, "refresh_invalid")
+    logout = await client.post(API + "/auth/logout", content=content, headers=headers)
+    assert_conforms_operation(logout, "logout")
+    assert logout.status_code == 204
 
 
 async def test_logout_is_idempotent(client: httpx.AsyncClient, mail: FakeMailSender) -> None:

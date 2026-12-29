@@ -7,7 +7,8 @@
 Что делать с `Mismatch` (другое тело), решает операция: у `createTurn` — `422 idempotency_key_reused` после задачи
 стыковки B9 (до неё — как `Replay`), у `createCase` тело не сравнивается.
 
-Ключи удаляются вместе с аккаунтом: внешний ключ `ON DELETE CASCADE` и `delete_account` (B2). С делом — B3.
+Ключи удаляются вместе с аккаунтом: внешний ключ `ON DELETE CASCADE` и `delete_account` (B2), с делом — при его скрытии
+(`deleteCase`, B3): повтор `createCase` с ключом удалённого дела создаёт новое дело (D101).
 """
 
 from collections.abc import Callable
@@ -33,7 +34,7 @@ class IdempotencyKey(Base):
     operation: Mapped[str] = mapped_column(String(64), primary_key=True)
     key: Mapped[UUID] = mapped_column(Uuid, primary_key=True)
     fingerprint: Mapped[bytes | None] = mapped_column(LargeBinary)
-    resource_id: Mapped[UUID | None] = mapped_column(Uuid)
+    resource_id: Mapped[UUID | None] = mapped_column(Uuid, index=True)  # удаление дела уносит его ключи (B3)
     response_status: Mapped[int | None] = mapped_column(SmallInteger)
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now())
     expires_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), index=True)

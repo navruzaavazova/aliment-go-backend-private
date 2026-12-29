@@ -10,6 +10,9 @@ from alimentgo.auth.router import router as auth_router
 from alimentgo.auth.service import AuthService
 from alimentgo.auth.tokens import KeyRing
 from alimentgo.auth.web.router import router as reset_page_router
+from alimentgo.cases.facts import FactsSchema
+from alimentgo.cases.router import router as cases_router
+from alimentgo.cases.service import CaseService
 from alimentgo.contract.schemas import ContractSchemas
 from alimentgo.core.clock import Clock, utcnow
 from alimentgo.core.config import Settings
@@ -46,7 +49,9 @@ def create_app(
     spec = settings.spec  # нет spec/ — громкое падение при старте
     configure_logging(settings.log_level, PiiRedactor.from_schema(spec.facts_schema))
     # Справочники — до сборки приложения: невалидный файл спеки роняет старт, а не запрос клиента (D60).
-    references = ReferenceStore.load(spec, ContractSchemas.load(spec))
+    schemas = ContractSchemas.load(spec)
+    references = ReferenceStore.load(spec, schemas)
+    facts_schema = FactsSchema.load(spec, schemas)
 
     database = Database.from_settings(settings)
 
@@ -84,6 +89,7 @@ def create_app(
         key_ring=app.state.key_ring,
     )
     app.state.references = references
+    app.state.cases = CaseService(facts_schema=facts_schema, idempotency=app.state.idempotency)
 
     install_error_handlers(app)
     minimum = parse_contract_version(settings.min_contract_version)
@@ -102,6 +108,7 @@ def create_app(
 
     app.include_router(auth_router, prefix=API_PREFIX)
     app.include_router(reference_router, prefix=API_PREFIX)
+    app.include_router(cases_router, prefix=API_PREFIX)
     app.include_router(reset_page_router)  # веб-страница нового пароля — вне /api/v1 и договора приложения
     for router in extra_routers:
         app.include_router(router)

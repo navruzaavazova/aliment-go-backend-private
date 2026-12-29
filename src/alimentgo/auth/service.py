@@ -41,6 +41,7 @@ from alimentgo.auth.errors import (
 from alimentgo.auth.models import DELETED, UNVERIFIED, VERIFIED, Account, AuthSession, EmailCode, PasswordReset
 from alimentgo.auth.passwords import DUMMY_HASH, PasswordHasher
 from alimentgo.auth.tokens import KeyRing, Unauthorized, sign_access_token
+from alimentgo.cases.repo import account_case_counts, hide_account_cases
 from alimentgo.contract import models
 from alimentgo.core.config import Settings
 from alimentgo.core.http.errors import ApiError
@@ -419,22 +420,21 @@ class AuthService:
 
 
 async def account_counts(session: AsyncSession, account_id: UUID) -> dict[str, Any]:
-    """`Account.counts` (domain/auth.md §4): до B3, B4 и B7 дел, документов и подач нет — нули (roadmap.md §2).
-
-    Дополняют B3 (`cases_active`, `cases_total`), B4 (`submissions`) и B7 (`documents`).
-    """
-    del session, account_id
-    return {"cases_active": 0, "cases_total": 0, "documents": 0, "submissions": 0}
+    """`Account.counts` (domain/auth.md §4): дела и подачи — по делам (B3, `cases/repo.py`); `documents` — сумма
+    `CaseDigest.documents`, до B7 — `0` (roadmap.md §2)."""
+    return await account_case_counts(session, account_id)
 
 
 async def delete_account(session: AsyncSession, account: Account, now: datetime) -> None:
     """Удаление аккаунта в транзакции вызывающего — **единственное место**, куда эпики дописывают свои сущности.
 
-    Сейчас: аккаунт скрыт (`deleted`), сессии, коды, ссылки и ключи идемпотентности удалены. Физическое уничтожение —
-    `jobs/purge_expired` через `DELETED_ACCOUNT_RETENTION_DAYS` (⏳ Q66). Дописывают: B3 — скрытие дел, B5 — отмена
-    идущих ходов (domain/auth.md §3, `deleteAccount` п. 3–4; roadmap.md §2).
+    Сейчас: аккаунт скрыт (`deleted`), его дела скрыты (B3), сессии, коды, ссылки и ключи идемпотентности удалены.
+    Физическое уничтожение — `jobs/purge_expired` через `DELETED_ACCOUNT_RETENTION_DAYS` (⏳ Q26): дела уходят
+    с аккаунтом (`ON DELETE CASCADE`). Дописывает B5 — отмена идущих ходов (domain/auth.md §3, `deleteAccount`
+    п. 3–4; roadmap.md §2).
     """
     account.status = DELETED
     account.deleted_at = now
+    await hide_account_cases(session, account.id, now)
     for table in (AuthSession, EmailCode, PasswordReset, IdempotencyKey):
         await session.execute(delete(table).where(table.account_id == account.id))

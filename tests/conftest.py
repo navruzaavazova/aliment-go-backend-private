@@ -104,9 +104,8 @@ def clean_database(migrated_database: str) -> str:
     engine = create_engine(migrated_database)
     try:
         with engine.begin() as connection:
-            connection.execute(
-                text("TRUNCATE accounts, cases, email_codes, password_resets, sessions, rate_limits, idempotency_keys CASCADE")
-            )
+            tables = "accounts, cases, email_codes, password_resets, sessions, rate_limits, idempotency_keys"
+            connection.execute(text(f"TRUNCATE {tables} CASCADE"))
     finally:
         engine.dispose()
     return migrated_database

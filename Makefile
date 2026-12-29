@@ -39,5 +39,5 @@ down:
 migrate:  ## миграции на DATABASE_URL из $(ENV_FILE) (локальная БД: make db)
 	uv run --env-file $(ENV_FILE) alembic upgrade head
 
-purge:  ## удалить просроченные ключи идемпотентности (окружение из $(ENV_FILE))
+purge:  ## очистка по срокам: ключи, коды, ссылки, сессии, лимиты; уничтожение аккаунтов (окружение из $(ENV_FILE))
 	uv run --env-file $(ENV_FILE) python -m alimentgo.jobs.purge_expired

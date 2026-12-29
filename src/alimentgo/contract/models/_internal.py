@@ -19,6 +19,15 @@ class TokenPair(BaseModel):
     refresh_token: str
 
 
+class RefreshTokenRequest(BaseModel):
+    refresh_token: Annotated[
+        str,
+        Field(
+            description="Refresh-токен сессии — непрозрачная строка, клиент её не разбирает."
+        ),
+    ]
+
+
 class Email(RootModel[EmailStr]):
     root: Annotated[
         EmailStr,

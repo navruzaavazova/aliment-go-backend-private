@@ -7,7 +7,7 @@
 Что делать с `Mismatch` (другое тело), решает операция: у `createTurn` — `422 idempotency_key_reused` после задачи
 стыковки B9 (до неё — как `Replay`), у `createCase` тело не сравнивается.
 
-Удаление ключей вместе с аккаунтом и делом — B2 и B3: таблиц аккаунтов и дел ещё нет.
+Ключи удаляются вместе с аккаунтом: внешний ключ `ON DELETE CASCADE` и `delete_account` (B2). С делом — B3.
 """
 
 from collections.abc import Callable
@@ -17,7 +17,7 @@ from typing import Annotated
 from uuid import UUID
 
 from fastapi import Depends, Request
-from sqlalchemy import DateTime, LargeBinary, SmallInteger, String, Uuid, delete, func, select, update
+from sqlalchemy import DateTime, ForeignKey, LargeBinary, SmallInteger, String, Uuid, delete, func, select, update
 from sqlalchemy.dialects.postgresql import insert
 from sqlalchemy.ext.asyncio import AsyncSession
 from sqlalchemy.orm import Mapped, mapped_column
@@ -29,7 +29,7 @@ from alimentgo.core.db.base import Base
 class IdempotencyKey(Base):
     __tablename__ = "idempotency_keys"
 
-    account_id: Mapped[UUID] = mapped_column(Uuid, primary_key=True)
+    account_id: Mapped[UUID] = mapped_column(Uuid, ForeignKey("accounts.id", ondelete="CASCADE"), primary_key=True)
     operation: Mapped[str] = mapped_column(String(64), primary_key=True)
     key: Mapped[UUID] = mapped_column(Uuid, primary_key=True)
     fingerprint: Mapped[bytes | None] = mapped_column(LargeBinary)
@@ -75,8 +75,8 @@ class IdempotencyStore:
         self.now = now
 
     @classmethod
-    def from_settings(cls, settings: Settings) -> IdempotencyStore:
-        return cls(ttl=timedelta(hours=settings.idempotency_ttl_hours))
+    def from_settings(cls, settings: Settings, now: Callable[[], datetime] = _utcnow) -> IdempotencyStore:
+        return cls(ttl=timedelta(hours=settings.idempotency_ttl_hours), now=now)
 
     async def begin(
         self,

@@ -23,4 +23,5 @@ ENV PATH=/app/.venv/bin:$PATH SPEC_DIR=/app/spec PYTHONUNBUFFERED=1
 USER app
 EXPOSE 8000
 # Date — своим middleware (D52), access-лог — свой без тел (nfr.md §2).
-CMD ["uvicorn", "alimentgo.main:create_app", "--factory", "--host", "0.0.0.0", "--port", "8000", "--no-date-header", "--no-access-log", "--proxy-headers"]
+# X-Forwarded-For — только от FORWARDED_ALLOW_IPS (core/http/client_ip.py): умолчание uvicorn (127.0.0.1) выключено.
+CMD ["uvicorn", "alimentgo.main:create_app", "--factory", "--host", "0.0.0.0", "--port", "8000", "--no-date-header", "--no-access-log", "--no-proxy-headers"]

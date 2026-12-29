@@ -81,4 +81,5 @@ async def test_framework_schema_hidden_outside_local(client: httpx.AsyncClient, 
 
 
 def test_framework_schema_available_locally(jwt_keys: dict[str, str]) -> None:
-    assert create_app(make_settings(jwt_keys, ENV="local")).openapi_url == "/openapi.json"
+    local = make_settings(jwt_keys, ENV="local", MAIL_FROM="no-reply@localhost.example", SMTP_HOST="localhost")
+    assert create_app(local).openapi_url == "/openapi.json"

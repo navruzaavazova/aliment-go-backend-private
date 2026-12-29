@@ -1,4 +1,5 @@
-"""Bearer JWT: подпись, срок, `401`, ротация двумя версиями ключа (D92 п. 1, confirmation.md §5)."""
+"""Bearer JWT: подпись, срок, `401`, ротация двумя версиями ключа (D92 п. 1, confirmation.md §5);
+состояние аккаунта — удалён, не подтверждён или нет — `401` (domain/auth.md §2)."""
 
 import base64
 import json
@@ -12,11 +13,18 @@ import pytest
 
 from alimentgo.auth.tokens import KeyRing, KeyRingError, sign_access_token, verify_access_token
 from alimentgo.main import create_app
-from tests.conftest import KID_CURRENT, KID_PREVIOUS, make_settings
+from tests.conftest import make_settings
 from tests.support import probe
+from tests.support.accounts import bearer_for, create_account
 from tests.support.contract import assert_conforms_response
+from tests.support.keys import KID_CURRENT, KID_PREVIOUS
 
 ACCOUNT = uuid.UUID("00000000-0000-4000-8000-000000000001")
+
+
+@pytest.fixture(autouse=True)
+def _account(clean_database: str) -> None:
+    create_account(clean_database, account_id=ACCOUNT)
 
 
 def _bearer(token: str) -> dict[str, str]:
@@ -129,3 +137,14 @@ def test_verify_returns_claims(key_ring: KeyRing) -> None:
 def test_key_ring_validation(raw: str) -> None:
     with pytest.raises(KeyRingError):
         KeyRing.from_json(raw)
+
+
+@pytest.mark.parametrize("status", ["unverified", "deleted", None])
+async def test_account_state_is_checked(
+    client: httpx.AsyncClient, key_ring: KeyRing, clean_database: str, status: str | None
+) -> None:
+    """Подпись и срок верны, но аккаунт не подтверждён, удалён или его нет — `401` (domain/auth.md §2)."""
+    other = uuid.uuid4()
+    if status is not None:
+        create_account(clean_database, account_id=other, status=status)
+    await _assert_unauthorized(await client.get("/probe/me", headers=bearer_for(other, key_ring)))

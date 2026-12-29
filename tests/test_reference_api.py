@@ -11,8 +11,9 @@ import pytest
 
 from alimentgo.auth.tokens import KeyRing, sign_access_token
 from alimentgo.reference.registry import GUIDES, QUESTION_BANK_VERSION
-from tests.conftest import KID_CURRENT
+from tests.support.accounts import create_account
 from tests.support.contract import assert_conforms_response, assert_conforms_schema
+from tests.support.keys import KID_CURRENT
 from tests.support.paths import SPEC_DIR
 
 ACCOUNT = uuid.UUID("00000000-0000-4000-8000-000000000060")
@@ -20,6 +21,11 @@ QUESTION_BANK = "/api/v1/question-bank"
 GUIDE = "/api/v1/guides/admin_claim"
 BANK_FILE = SPEC_DIR / "question_bank" / f"{QUESTION_BANK_VERSION}.json"
 GUIDE_FILE = SPEC_DIR / "docs" / "client" / GUIDES["admin_claim"]
+
+
+@pytest.fixture(autouse=True)
+def _account(clean_database: str) -> None:
+    create_account(clean_database, account_id=ACCOUNT)
 
 
 def _token(key_ring: KeyRing, *, now: datetime | None = None) -> str:

@@ -58,6 +58,41 @@ class ContractSchemas:
             f"/components/responses/{_pointer_escape(name)}/content/{_pointer_escape(JSON_CONTENT)}/schema"
         )
 
+    def operation_response(self, operation_id: str, status: int) -> Draft202012Validator | None:
+        """Схема тела ответа операции на статус; `None` — ответ без тела (`204`).
+
+        `426` и `500` в операциях не перечисляются — общие правила (`UpgradeRequired`, форма `Error`). Статуса нет
+        в операции — `KeyError`: сервер отдаёт то, чего нет в договоре.
+        """
+        path, method, operation = self._operation(operation_id)
+        responses: Mapping[str, Any] = operation.get("responses", {})
+        key = str(status)
+        if key not in responses:
+            if status == 426:
+                return self.response_validator("UpgradeRequired")
+            if status == 500:
+                return self.schema_validator("Error")
+            raise KeyError(f"у {operation_id} нет ответа {status} в openapi.yaml")
+        response = responses[key]
+        ref = response.get("$ref")
+        if isinstance(ref, str):
+            name = ref.removeprefix("#/components/responses/")
+            if JSON_CONTENT not in self.openapi["components"]["responses"][name].get("content", {}):
+                return None
+            return self.response_validator(name)
+        if JSON_CONTENT not in response.get("content", {}):
+            return None
+        return self._validator(
+            f"/paths/{_pointer_escape(path)}/{method}/responses/{key}/content/{_pointer_escape(JSON_CONTENT)}/schema"
+        )
+
+    def _operation(self, operation_id: str) -> tuple[str, str, Mapping[str, Any]]:
+        for path, item in self.openapi["paths"].items():
+            for method, operation in item.items():
+                if isinstance(operation, Mapping) and operation.get("operationId") == operation_id:
+                    return path, method, operation
+        raise KeyError(f"нет операции {operation_id} в openapi.yaml")
+
     def iter_enums(self) -> Iterator[tuple[str, list[Any]]]:
         """Все `enum` из `openapi.yaml` с путём — для проверки чтения YAML (PyYAML читает голые `yes`/`no` как bool)."""
 

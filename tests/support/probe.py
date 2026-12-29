@@ -12,6 +12,7 @@ from pydantic import BaseModel, ConfigDict, Field
 
 from alimentgo.auth.deps import CurrentAccountId
 from alimentgo.core.db.session import DbSession
+from alimentgo.core.http.client_ip import client_ip_key
 from alimentgo.core.http.pagination import Page, decode_cursor, encode_cursor
 from alimentgo.core.idempotency import Fresh, Idempotency
 
@@ -33,6 +34,11 @@ class ValidateBody(BaseModel):
 @router.get("/ok")
 async def ok() -> dict[str, bool]:
     return {"ok": True}
+
+
+@router.get("/ip")
+async def ip(request: Request) -> dict[str, str]:
+    return {"key": client_ip_key(request)}
 
 
 @router.get("/me")

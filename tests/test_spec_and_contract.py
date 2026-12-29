@@ -123,3 +123,28 @@ def test_turn_request_and_model_result_roots() -> None:
     assert models.ModelReadyResult in model_branches
     assert models.ReadyResult in result_branches
     assert models.ReadyResult not in model_branches
+
+
+def test_operation_response_follows_operation() -> None:
+    """Схема ответа — по операции и статусу: инлайн, через `components/responses`, общие `426`/`500`, `204` без тела."""
+    schemas = contract_schemas()
+    rate_limited = {"detail": {"code": "rate_limited", "message": "x", "retry_after_sec": 1}}
+    login_429 = schemas.operation_response("login", 429)
+    assert login_429 is not None
+    assert login_429.is_valid(rate_limited)
+    token_pair = schemas.operation_response("login", 200)
+    assert token_pair is not None
+    assert token_pair.is_valid({"access_token": "a", "refresh_token": "r"})
+    assert not token_pair.is_valid({"access_token": "a"})
+    mail = schemas.operation_response("register", 503)  # $ref на components/responses
+    assert mail is not None
+    assert mail.is_valid({"detail": {"code": "mail_unavailable", "message": "x"}})
+    assert schemas.operation_response("logout", 204) is None
+    for status in (426, 500):
+        common = schemas.operation_response("getAccount", status)
+        assert common is not None
+        assert not common.is_valid({})
+    with pytest.raises(KeyError, match="logout"):
+        schemas.operation_response("logout", 400)
+    with pytest.raises(KeyError, match="noSuchOperation"):
+        schemas.operation_response("noSuchOperation", 200)

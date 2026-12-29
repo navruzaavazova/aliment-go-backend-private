@@ -8,6 +8,7 @@ import json
 import os
 import secrets
 from collections.abc import AsyncIterator
+from datetime import UTC, datetime
 
 import httpx
 import pytest
@@ -20,13 +21,15 @@ from alimentgo.auth.tokens import KeyRing
 from alimentgo.core.config import Settings
 from alimentgo.main import create_app
 from tests.support import probe
+from tests.support.clock import FakeClock
+from tests.support.keys import KID_CURRENT, KID_PREVIOUS
+from tests.support.mail import FakeMailSender
 from tests.support.paths import REPO, SPEC_DIR
 
 TEST_DATABASE_URL = os.environ.get(
     "TEST_DATABASE_URL", "postgresql+psycopg://alimentgo:alimentgo@localhost:5432/alimentgo_test"
 )
 MIN_CONTRACT_VERSION = "0.2"
-KID_CURRENT, KID_PREVIOUS = "test-2", "test-1"
 
 
 def _secret() -> str:
@@ -52,6 +55,7 @@ def make_settings(jwt_keys: dict[str, str], **overrides: object) -> Settings:
         "JWT_KEYS": json.dumps(jwt_keys),
         "JWT_SIGNING_KID": KID_CURRENT,
         "LOG_HASH_KEY": "test-log-hash-key",
+        "AUTH_HMAC_KEY": "test-auth-hmac-key-synthetic-32-chars",
         **overrides,
     }
     return Settings(**values)  # type: ignore[arg-type]
@@ -63,8 +67,19 @@ def settings(jwt_keys: dict[str, str]) -> Settings:
 
 
 @pytest.fixture
-def app(settings: Settings) -> FastAPI:
-    return create_app(settings, extra_routers=[probe.router])
+def clock() -> FakeClock:
+    """Старт — реальное «сейчас»: access-JWT проверяется по настоящему времени (PyJWT), а выдаётся по часам."""
+    return FakeClock(datetime.now(UTC))
+
+
+@pytest.fixture
+def mail() -> FakeMailSender:
+    return FakeMailSender()
+
+
+@pytest.fixture
+def app(settings: Settings, clock: FakeClock, mail: FakeMailSender) -> FastAPI:
+    return create_app(settings, extra_routers=[probe.router], clock=clock, mail_sender=mail)
 
 
 @pytest.fixture
@@ -89,7 +104,9 @@ def clean_database(migrated_database: str) -> str:
     engine = create_engine(migrated_database)
     try:
         with engine.begin() as connection:
-            connection.execute(text("TRUNCATE idempotency_keys"))
+            connection.execute(
+                text("TRUNCATE accounts, email_codes, password_resets, sessions, rate_limits, idempotency_keys CASCADE")
+            )
     finally:
         engine.dispose()
     return migrated_database

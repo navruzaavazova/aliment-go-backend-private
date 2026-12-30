@@ -36,6 +36,8 @@ class Case(Base):
         ),
         # Джоба очистки — только удалённые.
         Index("ix_cases_deleted_at", "deleted_at", postgresql_where=text("deleted_at IS NOT NULL")),
+        # `ON DELETE CASCADE` при уничтожении аккаунта: частичный индекс выше к `WHERE account_id = …` не подходит.
+        Index("ix_cases_account_id", "account_id"),
     )
 
     id: Mapped[UUID] = mapped_column(Uuid, primary_key=True)

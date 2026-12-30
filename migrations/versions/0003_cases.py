@@ -45,11 +45,13 @@ def upgrade() -> None:
         postgresql_where=sa.text("deleted_at IS NULL"),
     )
     op.create_index("ix_cases_deleted_at", "cases", ["deleted_at"], postgresql_where=sa.text("deleted_at IS NOT NULL"))
+    op.create_index("ix_cases_account_id", "cases", ["account_id"])
     op.create_index("ix_idempotency_keys_resource_id", "idempotency_keys", ["resource_id"])
 
 
 def downgrade() -> None:
     op.drop_index("ix_idempotency_keys_resource_id", table_name="idempotency_keys")
+    op.drop_index("ix_cases_account_id", table_name="cases")
     op.drop_index("ix_cases_deleted_at", table_name="cases")
     op.drop_index("ix_cases_account_id_updated_at", table_name="cases")
     op.drop_table("cases")

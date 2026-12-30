@@ -19,7 +19,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from alimentgo.cases import repo
 from alimentgo.cases.digest import Json, case_full, case_summary
 from alimentgo.cases.errors import CaseArchived
-from alimentgo.cases.facts import FactsSchema
+from alimentgo.cases.facts import FactsSchema, is_storable_text
 from alimentgo.cases.models import ACTIVE, ARCHIVED, DRAFT, Case
 from alimentgo.cases.naming import NEW_CASE_TITLE
 from alimentgo.contract import models
@@ -113,6 +113,8 @@ class CaseService:
                 title = patch.custom_title.strip() if patch.custom_title is not None else None
                 if title == "":
                     raise validation_error(["custom_title"], "Title must not be blank")
+                if title is not None and not is_storable_text(title):  # NUL и одиночный суррогат PostgreSQL не примет
+                    raise validation_error(["custom_title"])
                 if title != case.custom_title:
                     case.custom_title = title
                     changed = True

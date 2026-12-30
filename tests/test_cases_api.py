@@ -3,6 +3,7 @@
 Каждый ответ проходит схему своей операции (`CasesApi`). Ходов в B3 нет: `active` и `archived` — фикстурой в БД.
 """
 
+import asyncio
 import uuid
 from datetime import datetime, timedelta
 from typing import Any
@@ -11,6 +12,7 @@ import httpx
 import pytest
 
 from alimentgo.auth.tokens import KeyRing
+from alimentgo.cases.facts import MAX_DEPTH
 from alimentgo.core.config import Settings
 from alimentgo.jobs.purge_expired import run
 from tests.support.cases import API, CasesApi, detail, set_status
@@ -105,6 +107,25 @@ async def test_create_body_variants(api: CasesApi) -> None:
     )
     assert (broken.status_code, detail(broken)["fields"]) == (422, [])
     assert len((await api.list()).json()["items"]) == 2
+
+
+async def test_create_body_is_strict(api: CasesApi) -> None:
+    """Тело `createCase` строгое (openapi, D101): лишний ключ — `422` с его путём, и у повтора тоже."""
+    for body, fields in [
+        ({"facts": {}, "extra": 1}, ["extra"]),
+        ({"title": "x", "status": "active"}, ["status", "title"]),
+    ]:
+        response = await api.create(body)
+        assert (response.status_code, detail(response)["code"], detail(response)["fields"]) == (
+            422,
+            "validation_error",
+            fields,
+        )
+    key = str(uuid.uuid4())
+    first = await api.create({"facts": {}}, key=key)
+    assert first.status_code == 201
+    assert (await api.create({"facts": {}, "extra": 1}, key=key)).status_code == 422
+    assert len((await api.list()).json()["items"]) == 1
 
 
 async def test_create_idempotency(api: CasesApi, other: CasesApi) -> None:
@@ -203,6 +224,84 @@ async def test_patch_facts_validation(api: CasesApi) -> None:
     assert (await api.get(case["id"])).json()["facts"] == {"schema_version": 1, "debtor": {"full_name": "Синтетов"}}
 
 
+def raw_json(api: CasesApi, method: str, path: str, content: bytes, content_type: str) -> Any:
+    return api.client.request(
+        method, API + path, content=content, headers={**api.headers, "Content-Type": content_type}
+    )
+
+
+async def test_text_postgres_rejects_is_422_with_path(api: CasesApi) -> None:
+    """`\\u0000` и одиночный суррогат схема пропускает, JSONB — нет: `422` с путём поля, не `500`."""
+    case = await api.create_ok({"debtor": {"full_name": "Синтетов"}})
+    patch = "/cases/" + case["id"] + "/facts"
+    for content, fields in [
+        (rb'{"debtor": {"full_name": "a\u0000b"}}', ["debtor.full_name"]),
+        (rb'{"debtor": {"full_name": "a\ud800b"}}', ["debtor.full_name"]),
+        (rb'{"children": [{"full_name": "x\u0000", "birth_date": "2020-01-01"}]}', ["children.0.full_name"]),
+        (rb'{"debtor": {"a\u0000": 1}}', ["debtor"]),  # плохой ключ — путь объекта, имя ключа не отдаём
+        (rb'{"a\ud800": 1}', []),
+    ]:
+        response = await raw_json(api, "PATCH", patch, content, "application/merge-patch+json")
+        assert (response.status_code, detail(response)["code"], detail(response)["fields"]) == (
+            422,
+            "validation_error",
+            fields,
+        )
+    created = await raw_json(api, "POST", "/cases", rb'{"facts": {"writ": {"number": "1\u0000"}}}', "application/json")
+    assert (created.status_code, detail(created)["fields"]) == (422, ["facts.writ.number"])
+    surrogate_key = await raw_json(api, "POST", "/cases", rb'{"facts": {}, "\udc00": 1}', "application/json")
+    assert (surrogate_key.status_code, detail(surrogate_key)["fields"]) == (422, [])
+    for content in (rb'{"custom_title": "a\u0000"}', rb'{"custom_title": "a\ud800"}'):
+        titled = await raw_json(api, "PATCH", "/cases/" + case["id"], content, "application/merge-patch+json")
+        assert (titled.status_code, detail(titled)["fields"]) == (422, ["custom_title"])
+    assert (await api.get(case["id"])).json()["facts"] == {"schema_version": 1, "debtor": {"full_name": "Синтетов"}}
+    assert len((await api.list()).json()["items"]) == 1
+
+
+@pytest.mark.parametrize("depth", [MAX_DEPTH + 1, 100_000])
+async def test_deeply_nested_body_is_422(api: CasesApi, depth: int) -> None:
+    """Глубже `MAX_DEPTH` (32) — `422` с пустым `fields`; `facts` по схеме — 6 уровней. 100 000 — `RecursionError`
+    у `json.loads`, тоже `422`, не `500`. `updateCase` читает тело FastAPI: там 100 000 — `400` фреймворка
+    (сквозное для всех тел-моделей, вне B3 — 03-dev-notes)."""
+    case = await api.create_ok()
+    nested = b'{"debtor": ' + b"[" * depth + b"]" * depth + b"}"
+    requests = [
+        ("PATCH", "/cases/" + case["id"] + "/facts", "application/merge-patch+json", nested),
+        ("POST", "/cases", "application/json", b'{"facts": ' + nested + b"}"),
+    ]
+    if depth == MAX_DEPTH + 1:
+        requests.append(
+            ("PATCH", "/cases/" + case["id"], "application/merge-patch+json", b'{"custom_title": ' + nested + b"}")
+        )
+    for method, path, content_type, content in requests:
+        response = await raw_json(api, method, path, content, content_type)
+        assert (response.status_code, detail(response)["code"]) == (422, "validation_error"), (method, path)
+    assert len((await api.list()).json()["items"]) == 1
+
+
+async def test_concurrent_patches_and_creates_keep_every_change(api: CasesApi) -> None:
+    """Гонки: параллельные `patchCaseFacts` по разным полям не теряют изменений (`FOR UPDATE`); параллельные
+    `createCase` с одним ключом — одно дело (`ON CONFLICT` у ключа идемпотентности)."""
+    case = await api.create_ok()
+    patches = [
+        {"debtor": {"full_name": "Синтетов"}},
+        {"debtor": {"birth_date": "1990-01-01"}},
+        {"writ": {"number": "7"}},
+        {"children": []},
+    ]
+    responses = await asyncio.gather(*(api.patch_facts(case["id"], patch) for patch in patches))
+    assert [response.status_code for response in responses] == [200] * 4
+    facts = (await api.get(case["id"])).json()["facts"]
+    assert facts["debtor"] == {"full_name": "Синтетов", "birth_date": "1990-01-01"}
+    assert (facts["writ"], facts["children"]) == ({"number": "7"}, [])
+
+    key = str(uuid.uuid4())
+    created = await asyncio.gather(*(api.create({"facts": {}}, key=key) for _ in range(3)))
+    assert [response.status_code for response in created] == [201] * 3
+    assert len({response.json()["id"] for response in created}) == 1
+    assert len((await api.list()).json()["items"]) == 2
+
+
 async def test_patch_facts_post_without_tracking_number(api: CasesApi) -> None:
     """Обязательность `tracking_number` при `post` здесь не проверяется (D67)."""
     case = await api.create_ok()
@@ -292,7 +391,9 @@ async def test_custom_title(api: CasesApi, clock: FakeClock) -> None:
     ]
     reset = (await api.update(case["id"], {"custom_title": None})).json()
     assert reset["custom_title"] is None
-    for body in ({"custom_title": "   "}, {"custom_title": ""}, {"custom_title": "x" * 61}):
+    # `maxLength: 60` — по значению как прислано, до обрезки (cases.md §4): 59 символов с пробелами по краям — `422`.
+    for title in ("   ", "", "x" * 61, "  " + "x" * 59):
+        body = {"custom_title": title}
         response = await api.update(case["id"], body)
         assert (response.status_code, detail(response)["fields"]) == (422, ["custom_title"])
 

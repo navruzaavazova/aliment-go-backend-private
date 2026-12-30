@@ -17,6 +17,7 @@ from fastapi import APIRouter, Depends, Header, Request, Response
 from fastapi.responses import JSONResponse
 
 from alimentgo.auth.deps import CurrentAccountId
+from alimentgo.cases.facts import is_storable_text, too_deep
 from alimentgo.cases.repo import parse_case_id
 from alimentgo.cases.service import CREATED, CaseService
 from alimentgo.contract import models
@@ -27,6 +28,7 @@ from alimentgo.core.http.errors import validation_error
 router = APIRouter(tags=["cases"])
 
 _NO_BODY = object()
+FACTS = "facts"
 
 
 def _service(request: Request) -> CaseService:
@@ -38,14 +40,18 @@ Cases = Annotated[CaseService, Depends(_service)]
 
 
 async def _json_body(request: Request) -> Any:
-    """Тело как JSON без модели. Пусто — `_NO_BODY`; битый JSON — `422` с пустым `fields` (пути у него нет)."""
+    """Тело как JSON без модели. Пусто — `_NO_BODY`; битый JSON и тело глубже `MAX_DEPTH` — `422` с пустым
+    `fields` (пути у них нет)."""
     raw = await request.body()
     if not raw.strip():
         return _NO_BODY
     try:
-        return json.loads(raw, parse_constant=_reject_constant)
-    except ValueError:  # JSONDecodeError и UnicodeDecodeError
+        body = json.loads(raw, parse_constant=_reject_constant)
+    except ValueError, RecursionError:  # JSONDecodeError, UnicodeDecodeError; RecursionError — у очень глубокого
         raise validation_error([], "Invalid JSON") from None
+    if too_deep(body):
+        raise validation_error([], "Body is nested too deep")
+    return body
 
 
 def _reject_constant(name: str) -> Any:
@@ -58,7 +64,9 @@ def _body_schema(schema: dict[str, Any], media_type: str, *, required: bool) -> 
 
 
 _CREATE_BODY = _body_schema(
-    {"type": "object", "properties": {"facts": {"type": "object"}}}, "application/json", required=False
+    {"type": "object", "additionalProperties": False, "properties": {"facts": {"type": "object"}}},
+    "application/json",
+    required=False,
 )
 _FACTS_PATCH_BODY = _body_schema({"type": "object"}, "application/merge-patch+json", required=True)
 
@@ -82,7 +90,10 @@ async def create_case(
         body = {}
     if not isinstance(body, dict):
         raise validation_error([], "Body must be an object")
-    kwargs: dict[str, Any] = {"facts": body["facts"]} if "facts" in body else {}
+    unknown = sorted(key for key in body if key != FACTS)  # тело строгое (openapi, D101), и у повтора тоже
+    if unknown:
+        raise validation_error([key for key in unknown if is_storable_text(key)])  # ключ не в UTF-8 — без пути
+    kwargs: dict[str, Any] = {"facts": body[FACTS]} if FACTS in body else {}
     case = await cases.create(session, account_id=account_id, key=idempotency_key, now=clock(), **kwargs)
     return JSONResponse(case, status_code=CREATED)
 

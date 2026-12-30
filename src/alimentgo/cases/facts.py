@@ -6,6 +6,10 @@
 не проверяется — только формат, его держит схема.
 
 В ответ и лог уходят только пути: `error.message` jsonschema несёт значение поля — ПДн (nfr.md §2).
+
+Сверх схемы — то, что схема пропускает, а JSONB не примет: строка с `\\u0000` или одиночным суррогатом (`\\ud800`)
+даёт `422` с путём, а не `500`. Тело глубже `MAX_DEPTH` отвергается до мержа (`too_deep`): мерж, копия и проверка
+рекурсивны, а глубина `facts` по схеме — 6 уровней, так что граница отсекает только то, что схема не пропустит.
 """
 
 import copy
@@ -26,6 +30,7 @@ Facts = dict[str, Json]
 
 FACTS_SCHEMA = "Facts"
 SUBMISSIONS = "submissions"
+MAX_DEPTH = 32  # объектов и массивов друг в друге; `facts` по схеме — 6, тело `createCase` — 7
 
 
 def merge(current: Facts, patch: Facts) -> Facts:
@@ -55,8 +60,51 @@ def assign_submission_ids(facts: Facts) -> Facts:
     return {**facts, SUBMISSIONS: assigned}
 
 
+def too_deep(value: Json, limit: int = MAX_DEPTH) -> bool:
+    """Вложенность объектов и массивов больше `limit`. Без рекурсии: тело может быть сколь угодно глубоким."""
+    stack: list[tuple[Json, int]] = [(value, 0)]
+    while stack:
+        node, depth = stack.pop()
+        if isinstance(node, dict | list):
+            if depth >= limit:
+                return True
+            children = node.values() if isinstance(node, dict) else node
+            stack.extend((child, depth + 1) for child in children)
+    return False
+
+
+def is_storable_text(text: str) -> bool:
+    """Строку примет JSONB: без `\\u0000` и одиночных суррогатов (их нет в UTF-8)."""
+    if "\x00" in text:
+        return False
+    try:
+        text.encode("utf-8")
+    except UnicodeEncodeError:
+        return False
+    return True
+
+
+def _unstorable_text_paths(facts: Facts) -> list[str]:
+    """Пути строк, которые JSONB не примет. Плохой ключ — путь его объекта: имя ключа в ответ не идёт."""
+    paths: list[str] = []
+    stack: list[tuple[Json, tuple[str, ...]]] = [(facts, ())]
+    while stack:
+        node, path = stack.pop()
+        if isinstance(node, str):
+            if not is_storable_text(node):
+                paths.append(".".join(path))
+        elif isinstance(node, dict):
+            if not all(is_storable_text(key) for key in node):
+                paths.append(".".join(path))
+            stack.extend((value, (*path, key)) for key, value in node.items() if is_storable_text(key))
+        elif isinstance(node, list):
+            stack.extend((value, (*path, str(index))) for index, value in enumerate(node))
+    return sorted(paths)
+
+
 def _key_paths(base: list[str], keys: Iterable[str]) -> list[str]:
-    return [".".join([*base, key]) for key in keys]
+    """Путь ключа; ключ, которого нет в UTF-8, — путь его объекта: такой ключ не закодировать в ответ."""
+    return [".".join([*base, key]) if is_storable_text(key) else ".".join(base) for key in keys]
 
 
 def _error_paths(error: ValidationError) -> list[str]:
@@ -111,7 +159,7 @@ class FactsSchema:
             for path in _error_paths(error):
                 if path not in paths:
                     paths.append(path)
-        for path in _duplicate_submission_ids(facts):
+        for path in [*_duplicate_submission_ids(facts), *_unstorable_text_paths(facts)]:
             if path not in paths:
                 paths.append(path)
         return paths
@@ -127,5 +175,6 @@ class FactsSchema:
         merged = assign_submission_ids(merge(current, patch))
         errors = self.errors(merged)
         if errors:
-            raise validation_error([f"{prefix}{path}" if path else prefix.rstrip(".") for path in errors])
+            fields = [f"{prefix}{path}" if path else prefix.rstrip(".") for path in errors]
+            raise validation_error([field for field in fields if field])  # корень тела без префикса — без пути
         return merged

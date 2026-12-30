@@ -40,14 +40,19 @@ class ContractSchemas:
         resources.append((openapi_uri, DRAFT202012.create_resource(openapi)))
         return cls(Registry().with_resources(resources), openapi_uri, openapi)
 
-    def _validator(self, pointer: str) -> Draft202012Validator:
-        return Draft202012Validator({"$ref": f"{self.openapi_uri}#{pointer}"}, registry=self.registry)
+    def _validator(self, pointer: str, *, check_formats: bool = False) -> Draft202012Validator:
+        return Draft202012Validator(
+            {"$ref": f"{self.openapi_uri}#{pointer}"},
+            registry=self.registry,
+            format_checker=Draft202012Validator.FORMAT_CHECKER if check_formats else None,
+        )
 
-    def schema_validator(self, name: str) -> Draft202012Validator:
-        """`components/schemas/<name>`."""
+    def schema_validator(self, name: str, *, check_formats: bool = False) -> Draft202012Validator:
+        """`components/schemas/<name>`. `check_formats` — `format` (`date`, `uuid`) проверяется, а не только описывает:
+        так проверяет запись сервер (`facts`); тест соответствия ответов — без него, как раньше."""
         if name not in self.openapi["components"]["schemas"]:
             raise KeyError(f"нет схемы {name} в openapi.yaml")
-        return self._validator(f"/components/schemas/{_pointer_escape(name)}")
+        return self._validator(f"/components/schemas/{_pointer_escape(name)}", check_formats=check_formats)
 
     def response_validator(self, name: str) -> Draft202012Validator:
         """`components/responses/<name>` — схема тела `application/json`."""

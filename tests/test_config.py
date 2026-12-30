@@ -16,7 +16,7 @@ def _clean_environment(monkeypatch: pytest.MonkeyPatch) -> None:
     for name in (
         "ENV", "DATABASE_URL", "LOG_HASH_KEY", "JWT_SIGNING_KID", "IDEMPOTENCY_TTL_HOURS", "AUTH_HMAC_KEY",
         "PUBLIC_BASE_URL", "MAIL_FROM", "SMTP_HOST", "SMTP_PORT", "SMTP_USERNAME", "SMTP_PASSWORD", "SMTP_SECURITY",
-        "SMTP_TIMEOUT_SEC", "FORWARDED_ALLOW_IPS", "DELETED_ACCOUNT_RETENTION_DAYS",
+        "SMTP_TIMEOUT_SEC", "FORWARDED_ALLOW_IPS", "DELETED_ACCOUNT_RETENTION_DAYS", "DELETED_CASE_RETENTION_DAYS",
     ):  # fmt: skip
         monkeypatch.delenv(name, raising=False)
 
@@ -41,12 +41,14 @@ STAND = {
     "SMTP_PASSWORD": "key-secret",
     "FORWARDED_ALLOW_IPS": "172.17.0.1, 10.0.0.0/8",
     "DELETED_ACCOUNT_RETENTION_DAYS": 30,
+    "DELETED_CASE_RETENTION_DAYS": 30,
 }
+RETENTION = ("DELETED_ACCOUNT_RETENTION_DAYS", "DELETED_CASE_RETENTION_DAYS")
 
 
 @pytest.mark.parametrize("env", ["dev", "prod"])
 @pytest.mark.parametrize(
-    "missing", ["DATABASE_URL", "LOG_HASH_KEY", *(name for name in STAND if name != "DELETED_ACCOUNT_RETENTION_DAYS")]
+    "missing", ["DATABASE_URL", "LOG_HASH_KEY", *(name for name in STAND if name not in RETENTION)]
 )
 def test_stand_requires_settings(jwt_keys: dict[str, str], env: str, missing: str) -> None:
     with pytest.raises(ValidationError, match=missing):
@@ -59,16 +61,17 @@ def test_stand_settings_are_valid(jwt_keys: dict[str, str]) -> None:
     assert settings.forwarded_allow_ips_list == ["172.17.0.1", "10.0.0.0/8"]
 
 
-def test_retention_days_explicit_in_prod_only(jwt_keys: dict[str, str]) -> None:
-    """Срок уничтожения удалённого аккаунта — до ⏳ Q66: вне prod умолчание 30, в prod — только явно."""
-    without = {k: v for k, v in STAND.items() if k != "DELETED_ACCOUNT_RETENTION_DAYS"}
-    with pytest.raises(ValidationError, match="DELETED_ACCOUNT_RETENTION_DAYS"):
+@pytest.mark.parametrize(("name", "field"), [(n, n.lower()) for n in RETENTION])
+def test_retention_days_explicit_in_prod_only(jwt_keys: dict[str, str], name: str, field: str) -> None:
+    """Срок уничтожения удалённого аккаунта и дела — до ⏳ Q26 (D99, D101): вне prod умолчание 30, в prod — явно."""
+    without = {k: v for k, v in STAND.items() if k != name}
+    with pytest.raises(ValidationError, match=name):
         make_settings(jwt_keys, ENV="prod", **without)
-    assert make_settings(jwt_keys, ENV="dev", **without).deleted_account_retention_days == 30
-    assert make_settings(jwt_keys).deleted_account_retention_days == 30
-    assert make_settings(jwt_keys, DELETED_ACCOUNT_RETENTION_DAYS=45).deleted_account_retention_days == 45
+    assert getattr(make_settings(jwt_keys, ENV="dev", **without), field) == 30
+    assert getattr(make_settings(jwt_keys), field) == 30
+    assert getattr(make_settings(jwt_keys, **{name: 45}), field) == 45
     with pytest.raises(ValidationError):
-        make_settings(jwt_keys, DELETED_ACCOUNT_RETENTION_DAYS=0)
+        make_settings(jwt_keys, **{name: 0})
 
 
 @pytest.mark.parametrize(

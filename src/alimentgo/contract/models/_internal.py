@@ -308,7 +308,7 @@ class CasePatch(BaseModel):
 
 class FactsPatch(BaseModel):
     """
-    Частичные `Facts` для JSON Merge Patch (RFC 7396): те же поля и типы, все необязательны; `null` стирает значение, массивы заменяются целиком.
+    Частичные `Facts` для JSON Merge Patch (RFC 7396): те же поля и типы, все необязательны; `null` хранится, а не стирает значение (D91 п. 4), массивы заменяются целиком. Проверяется результат мержа по `Facts`: незнакомый ключ и чужая `schema_version` — `422` с путём (D91 п. 7).
 
     """
 
@@ -350,14 +350,14 @@ class FollowUpAnswer3(BaseModel):
     text: Annotated[
         str | None,
         Field(
-            description="Свободный текст — может содержать ПДн, ⏳ Q22.", max_length=300
+            description="Свободный текст — может содержать ПДн (D93).", max_length=300
         ),
     ]
 
 
 class MultiFollowUpAnswer(BaseModel):
     """
-    Ответ `multi` с раскрытием `text` под вариантом `on_value` — «Другое (свободный текст)» (AG-0036, D74). `values` — как обычный ответ `multi`; `text` не `null` только при `on_value` в `values`. **ПДн:** `text` — свободный текст (⏳ Q22): в `situation.clarifications` и в модель не уходит, только в поле `facts` вопроса.
+    Ответ `multi` с раскрытием `text` под вариантом `on_value` — «Другое (свободный текст)» (AG-0036, D74). `values` — как обычный ответ `multi`; `text` не `null` только при `on_value` в `values`. **ПДн:** `text` — свободный текст (D93): в `situation.clarifications` и в модель не уходит, только в поле `facts` вопроса.
 
     """
 
@@ -374,6 +374,9 @@ class Period(BaseModel):
 
     """
 
+    model_config = ConfigDict(
+        extra="forbid",
+    )
     from_: Annotated[date_aliased, Field(alias="from")]
     to: Annotated[
         date_aliased | None, Field(description="`null` — по настоящее время")
@@ -484,7 +487,7 @@ class Gist(RootModel[str | None]):
     root: Annotated[
         str | None,
         Field(
-            description="Суть хода без имён, ≤ 80 символов — строка ленты и S10 (AG-0033, D72). Свободный текст модели (запрет 3): в .docx не попадает. Проверку на ПДн делает бэкенд; не прошла — `null`, повторно модель не зовём. По правилу имён нет, но гарантии нет (⏳ Q22) — в модель и prod-логи не уходит.\n",
+            description="Суть хода без имён, ≤ 80 символов — строка ленты и S10 (AG-0033, D72). Свободный текст модели (запрет 3): в .docx не попадает. Проверку на ПДн делает бэкенд; не прошла — `null`, повторно модель не зовём. По правилу имён нет, но гарантии нет (проверка — D93) — в модель и prod-логи не уходит.\n",
             max_length=80,
         ),
     ]
@@ -495,7 +498,7 @@ class NeedInfoResult(BaseModel):
     gist: Annotated[
         str | None,
         Field(
-            description="Суть хода без имён, ≤ 80 символов — строка ленты и S10 (AG-0033, D72). Свободный текст модели (запрет 3): в .docx не попадает. Проверку на ПДн делает бэкенд; не прошла — `null`, повторно модель не зовём. По правилу имён нет, но гарантии нет (⏳ Q22) — в модель и prod-логи не уходит.\n",
+            description="Суть хода без имён, ≤ 80 символов — строка ленты и S10 (AG-0033, D72). Свободный текст модели (запрет 3): в .docx не попадает. Проверку на ПДн делает бэкенд; не прошла — `null`, повторно модель не зовём. По правилу имён нет, но гарантии нет (проверка — D93) — в модель и prod-логи не уходит.\n",
             max_length=80,
         ),
     ]
@@ -522,7 +525,7 @@ class StopResult(BaseModel):
     gist: Annotated[
         str | None,
         Field(
-            description="Суть хода без имён, ≤ 80 символов — строка ленты и S10 (AG-0033, D72). Свободный текст модели (запрет 3): в .docx не попадает. Проверку на ПДн делает бэкенд; не прошла — `null`, повторно модель не зовём. По правилу имён нет, но гарантии нет (⏳ Q22) — в модель и prod-логи не уходит.\n",
+            description="Суть хода без имён, ≤ 80 символов — строка ленты и S10 (AG-0033, D72). Свободный текст модели (запрет 3): в .docx не попадает. Проверку на ПДн делает бэкенд; не прошла — `null`, повторно модель не зовём. По правилу имён нет, но гарантии нет (проверка — D93) — в модель и prod-логи не уходит.\n",
             max_length=80,
         ),
     ]
@@ -856,6 +859,9 @@ class StepCondition(BaseModel):
 
 
 class Bank(BaseModel):
+    model_config = ConfigDict(
+        extra="forbid",
+    )
     name: str | None = None
     account: str | None = None
     bik: str | None = None
@@ -867,6 +873,9 @@ class Creditor(BaseModel):
 
     """
 
+    model_config = ConfigDict(
+        extra="forbid",
+    )
     full_name: str | None = None
     address: str | None = None
     phone: str | None = None
@@ -882,16 +891,25 @@ class Employer(BaseModel):
     В модель уходит только `employer_known` — известен ли работодатель.
     """
 
+    model_config = ConfigDict(
+        extra="forbid",
+    )
     name: str | None = None
     address: str | None = None
 
 
 class KnownAddress(BaseModel):
+    model_config = ConfigDict(
+        extra="forbid",
+    )
     kind: Literal["mother", "partner", "rental", "other"]
     address: str
 
 
 class Debtor(BaseModel):
+    model_config = ConfigDict(
+        extra="forbid",
+    )
     full_name: str | None = None
     birth_date: date_aliased | None = None
     address_registration: str | None = None
@@ -914,6 +932,9 @@ class Debtor(BaseModel):
 
 
 class Child(BaseModel):
+    model_config = ConfigDict(
+        extra="forbid",
+    )
     full_name: str
     birth_date: date_aliased
 
@@ -923,6 +944,9 @@ class Writ(BaseModel):
     Исполнительный документ.
     """
 
+    model_config = ConfigDict(
+        extra="forbid",
+    )
     type: Literal["court_decision", "court_order"] | None = None
     issued_by: Annotated[
         str | None, Field(description="Название суда — только в шапку документа.")
@@ -932,6 +956,9 @@ class Writ(BaseModel):
 
 
 class Alimony(BaseModel):
+    model_config = ConfigDict(
+        extra="forbid",
+    )
     kind: Literal["share", "fixed", "mixed"] | None = None
     share: Annotated[
         str | None,
@@ -954,6 +981,9 @@ class Alimony(BaseModel):
 
 
 class Osp(BaseModel):
+    model_config = ConfigDict(
+        extra="forbid",
+    )
     name: str | None = None
     address: str | None = None
 
@@ -964,18 +994,27 @@ class Ufssp(BaseModel):
 
     """
 
+    model_config = ConfigDict(
+        extra="forbid",
+    )
     name: str | None = None
     address: str | None = None
 
 
 class Payments(BaseModel):
+    model_config = ConfigDict(
+        extra="forbid",
+    )
     pays: Literal["direct", "via_bailiff", "no", "irregular", "unknown"] | None = None
     details: Annotated[
-        str | None, Field(description="Свободный текст — может содержать ПДн, ⏳ Q22.")
+        str | None, Field(description="Свободный текст — может содержать ПДн (D93).")
     ] = None
 
 
 class Refusal(BaseModel):
+    model_config = ConfigDict(
+        extra="forbid",
+    )
     about: Annotated[
         str,
         Field(
@@ -989,8 +1028,11 @@ class Refusal(BaseModel):
 
 
 class BailiffWork(BaseModel):
+    model_config = ConfigDict(
+        extra="forbid",
+    )
     last_actions: Annotated[
-        str | None, Field(description="Свободный текст — может содержать ПДн, ⏳ Q22.")
+        str | None, Field(description="Свободный текст — может содержать ПДн (D93).")
     ] = None
     problems: (
         list[
@@ -1017,6 +1059,9 @@ class BailiffWork(BaseModel):
 
 
 class Submission1(BaseModel):
+    model_config = ConfigDict(
+        extra="forbid",
+    )
     id: Annotated[
         UUID | None,
         Field(
@@ -1727,6 +1772,9 @@ class Enforcement(BaseModel):
 
     """
 
+    model_config = ConfigDict(
+        extra="forbid",
+    )
     status: Literal["not_opened", "active", "closed", "unknown"] | None = None
     number: str | None = None
     opened_at: date_aliased | None = None
@@ -1787,6 +1835,9 @@ class Enforcement(BaseModel):
 
 
 class Debt(BaseModel):
+    model_config = ConfigDict(
+        extra="forbid",
+    )
     amount: float | None = None
     approximate: bool | None = None
     period: Period | None = None
@@ -1801,6 +1852,9 @@ class Debt(BaseModel):
 
 
 class Administrative(BaseModel):
+    model_config = ConfigDict(
+        extra="forbid",
+    )
     status: Literal["yes", "no", "unknown"] | None = None
     date: date_aliased | None = None
     works_served: Annotated[
@@ -1812,14 +1866,20 @@ class Administrative(BaseModel):
 
 
 class Criminal(BaseModel):
+    model_config = ConfigDict(
+        extra="forbid",
+    )
     status: Literal["yes", "no", "unknown"] | None = None
     date: date_aliased | None = None
     punishment: Annotated[
-        str | None, Field(description="Свободный текст — может содержать ПДн, ⏳ Q22.")
+        str | None, Field(description="Свободный текст — может содержать ПДн (D93).")
     ] = None
 
 
 class Liability(BaseModel):
+    model_config = ConfigDict(
+        extra="forbid",
+    )
     administrative: Administrative | None = None
     criminal: Criminal | None = None
     penalty_claimed: Annotated[
@@ -1831,6 +1891,9 @@ class Liability(BaseModel):
 
 
 class PropertyItem(BaseModel):
+    model_config = ConfigDict(
+        extra="forbid",
+    )
     kind: Literal["car", "apartment", "house", "land", "llc_share", "other"]
     description: Annotated[
         str | None,
@@ -1850,10 +1913,13 @@ class PropertyItem(BaseModel):
 
 
 class DebtorProfile(BaseModel):
+    model_config = ConfigDict(
+        extra="forbid",
+    )
     known_info: Annotated[
         str | None,
         Field(
-            description="«Что известно о работе и имуществе» — необязательное многострочное поле анкеты (К-34, AG-0048, D84). Заполняется только при `enforcement.status: not_opened` и `enforcement.writ_sent: false`, иначе `null`; пустое — `null`. Свободный текст с ПДн (⏳ Q22): в модель не уходит, только в документ (место в шаблонах — ⏳ клиенту).\n",
+            description="«Что известно о работе и имуществе» — необязательное многострочное поле анкеты (К-34, AG-0048, D84). Заполняется только при `enforcement.status: not_opened` и `enforcement.writ_sent: false`, иначе `null`; пустое — `null`. Свободный текст с ПДн (D93): в модель не уходит, только в документ (место в шаблонах — ⏳ клиенту).\n",
             max_length=500,
         ),
     ] = None
@@ -1965,6 +2031,9 @@ class ArrestSale(BaseModel):
 
     """
 
+    model_config = ConfigDict(
+        extra="forbid",
+    )
     property_kinds: list[Literal["car", "real_estate", "land"]] | None = None
     has_details: Literal["yes", "no", "unknown"] | None = None
     auction_stage: (
@@ -2020,11 +2089,14 @@ class DebtCalc(BaseModel):
     Блок «Расчёт задолженности», q13_1…q13_3.
     """
 
+    model_config = ConfigDict(
+        extra="forbid",
+    )
     agreement: Literal["wrong", "correct", "unknown"] | None = None
     errors: Annotated[
         MultiFollowUpAnswer | None,
         Field(
-            description="`MultiFollowUpAnswer`: `values` — из `debt_cut`, `fake_payments`, `fixed_not_indexed`, `arithmetic`, `income_understated`, `hidden_income`, `other`; `text` — «Другое», свободный текст (⏳ Q22). В модель уходит только `values` (architecture §7.3).\n"
+            description="`MultiFollowUpAnswer`: `values` — из `debt_cut`, `fake_payments`, `fixed_not_indexed`, `arithmetic`, `income_understated`, `hidden_income`, `other`; `text` — «Другое», свободный текст с ПДн (D93). В модель уходит только `values` (architecture §7.3).\n"
         ),
     ] = None
     moved_region: Literal["yes", "no", "unknown"] | None = None
@@ -2035,6 +2107,9 @@ class Penalty(BaseModel):
     Блок «Неустойка», q14_1; q14_2 — `liability.penalty_claimed`.
     """
 
+    model_config = ConfigDict(
+        extra="forbid",
+    )
     has_monthly_calc: Literal["yes", "no", "unknown"] | None = None
 
 
@@ -2043,6 +2118,9 @@ class Koap5351(BaseModel):
     Блок «5.35.1 КоАП», q15_1…q15_3.
     """
 
+    model_config = ConfigDict(
+        extra="forbid",
+    )
     unpaid_3_months: Literal["yes", "no", "unknown"] | None = None
     liable_last_year: Annotated[
         Literal["yes", "no", "unknown"] | None,
@@ -2064,6 +2142,9 @@ class Uk157(BaseModel):
 
     """
 
+    model_config = ConfigDict(
+        extra="forbid",
+    )
     within_year: Literal["yes", "no", "unknown"] | None = None
     unpaid_after: Literal["yes", "no", "unknown"] | None = None
     outcome: Annotated[
@@ -2092,6 +2173,9 @@ class PunishmentControl(BaseModel):
 
     """
 
+    model_config = ConfigDict(
+        extra="forbid",
+    )
     works_assigned: Literal["yes", "no", "unknown"] | None = None
     evading: Literal["yes", "no", "unknown"] | None = None
 
@@ -2101,6 +2185,9 @@ class TdsChange(BaseModel):
     Блок «Изменение формы на ТДС», q18_1…q18_3.
     """
 
+    model_config = ConfigDict(
+        extra="forbid",
+    )
     reason: Literal["mrot_job", "unemployed", "self_employed"] | None = None
     goal: Literal["fixed", "share_not_below_fixed", "unknown"] | None = None
     has_evidence: Literal["yes", "no", "unknown"] | None = None
@@ -2111,6 +2198,9 @@ class SpouseShare(BaseModel):
     Блок «Выдел доли», q19_1…q19_5.
     """
 
+    model_config = ConfigDict(
+        extra="forbid",
+    )
     property_kind: Literal["real_estate", "car", "both"] | None = None
     has_details: Literal["yes", "no", "unknown"] | None = None
     acquired: (
@@ -2130,6 +2220,9 @@ class DealChallenge(BaseModel):
     Блок «Оспаривание сделки», q20_1…q20_5.
     """
 
+    model_config = ConfigDict(
+        extra="forbid",
+    )
     deal_kind: Literal["sold", "gifted", "marriage_contract"] | None = None
     owner_now: Literal["spouse", "relative", "partner", "stranger"] | None = None
     learned: Annotated[
@@ -2150,6 +2243,9 @@ class LandPlot(BaseModel):
     Блок «Земельный участок», q21_1…q21_4.
     """
 
+    model_config = ConfigDict(
+        extra="forbid",
+    )
     has_details: Literal["yes", "no", "unknown"] | None = None
     registration_ban: Literal["yes", "no", "unknown"] | None = None
     applied: Literal["yes", "no", "unknown"] | None = None
@@ -2166,6 +2262,9 @@ class AdminClaim(BaseModel):
     Блок «Административный иск», q22_1…q22_3.
     """
 
+    model_config = ConfigDict(
+        extra="forbid",
+    )
     violation: Literal["bailiff_inaction", "unlawful_order", "head_inaction"] | None = (
         None
     )
@@ -2180,10 +2279,13 @@ class AdminClaim(BaseModel):
 
 class Blocks(BaseModel):
     """
-    Ответы на вопросы спецблоков (AG-0036, D74) — ветка на блок, ключ — `QuestionBank.blocks[].id`. Пишет ход (`answers` или `block_id`) по `field` вопроса; анкета их не касается, модель ядра их не разбирает. Вопросы, совпавшие с анкетой по тексту и вариантам, пишут в прежние поля (`debtor_profile.wanted`, `debtor_profile.hiding_signs`, `liability.administrative.status`, `liability.administrative.works_served`, `liability.penalty_claimed`), здесь их нет. Значения enum — предложение фронта, подписи — клиента 🔒. ПДн — только свободный текст `debt_calc.errors` (⏳ Q22).
+    Ответы на вопросы спецблоков (AG-0036, D74) — ветка на блок, ключ — `QuestionBank.blocks[].id`. Пишет ход (`answers` или `block_id`) по `field` вопроса; анкета их не касается, модель ядра их не разбирает. Вопросы, совпавшие с анкетой по тексту и вариантам, пишут в прежние поля (`debtor_profile.wanted`, `debtor_profile.hiding_signs`, `liability.administrative.status`, `liability.administrative.works_served`, `liability.penalty_claimed`), здесь их нет. Значения enum — предложение фронта, подписи — клиента 🔒. ПДн — только свободный текст `debt_calc.errors` (D93).
 
     """
 
+    model_config = ConfigDict(
+        extra="forbid",
+    )
     arrest_sale: Annotated[
         ArrestSale | None,
         Field(
@@ -2314,7 +2416,7 @@ class AnswerValue(
         | FollowUpAnswer3
         | None,
         Field(
-            description="Форма зависит от `type` вопроса (architecture §7.4): `single`, `text`, `region` — строка (для `single` — `value` варианта); `multi` — массив `value`; `number` — число; `date` — дата ISO 8601; `period` — `Period`; `fields` — объект по `Question.fields[].key` со значениями `string | null`, «Не знаю» — `null` целиком; `single` с `follow_up` — `FollowUpAnswer`, «Не знаю» — `{status: unknown, period: null}` (AG-0027, D66); `single` с раскрытием `date`, `text`, `month_period` — `FollowUpAnswer` той же формы с ключом `date`, `text` или `period` (AG-0036, D74); `multi` с раскрытием `text` («Другое») — `MultiFollowUpAnswer`. У `multi` исключающий вариант (`QuestionOption.exclusive`) в массив не попадает: «Ничего из этого» — `[]`. **ПДн:** у `fields` значения — ПДн (`x-pii: true`, работодатель): бэкенд пишет их только в поле `facts` вопроса, в `situation.clarifications` — без значения, в логи и в модель не отдаёт (architecture §7.3). В `Turn.input` ответ хранится как есть — это ПДн, хранение и логи ⏳ Q59. У остальных форм ПДн нет. «Не знаю» — `unknown`, если он есть среди вариантов вопроса, иначе `null`; правило одно для всех типов, решает содержимое банка, а не клиент (AG-0014). На практике `unknown` приходит от `single`-вопросов, чьё поле `facts` знает такое значение (`debtor_profile.*`), а `multi` отвечает `null`: в массивах `facts` (`bailiff_work.problems`, `bailiff_work.documents_on_hand`) значения `unknown` нет. «Не знаю» — полноценный ответ: поле `facts` остаётся «неизвестно» (D44) и становится допущением в плане.\n"
+            description="Форма зависит от `type` вопроса (architecture §7.4): `single`, `text`, `region` — строка (для `single` — `value` варианта); `multi` — массив `value`; `number` — число; `date` — дата ISO 8601; `period` — `Period`; `fields` — объект по `Question.fields[].key` со значениями `string | null`, «Не знаю» — `null` целиком; `single` с `follow_up` — `FollowUpAnswer`, «Не знаю» — `{status: unknown, period: null}` (AG-0027, D66); `single` с раскрытием `date`, `text`, `month_period` — `FollowUpAnswer` той же формы с ключом `date`, `text` или `period` (AG-0036, D74); `multi` с раскрытием `text` («Другое») — `MultiFollowUpAnswer`. У `multi` исключающий вариант (`QuestionOption.exclusive`) в массив не попадает: «Ничего из этого» — `[]`. **ПДн:** у `fields` значения — ПДн (`x-pii: true`, работодатель): бэкенд пишет их только в поле `facts` вопроса, в `situation.clarifications` — без значения, в логи и в модель не отдаёт (architecture §7.3). В `Turn.input` ответ хранится как есть — это ПДн: удаляется с делом, в логи не пишется (D90). У остальных форм ПДн нет. «Не знаю» — `unknown`, если он есть среди вариантов вопроса, иначе `null`; правило одно для всех типов, решает содержимое банка, а не клиент (AG-0014). На практике `unknown` приходит от `single`-вопросов, чьё поле `facts` знает такое значение (`debtor_profile.*`), а `multi` отвечает `null`: в массивах `facts` (`bailiff_work.problems`, `bailiff_work.documents_on_hand`) значения `unknown` нет. «Не знаю» — полноценный ответ: поле `facts` остаётся «неизвестно» (D44) и становится допущением в плане.\n"
         ),
     ]
 
@@ -2598,12 +2700,15 @@ class PlanContent(BaseModel):
     blocks: Annotated[
         list[PlanBlock] | None,
         Field(
-            description="Спецблоки, которых коснулся план (AG-0036, D74): `in_plan` — у блока есть шаги (`steps[].block_id`), `closed` — блок закрыт по ответам, шагов у него нет. Блока банка здесь нет — «не начат». Каждый `block_id` — не больше одного раза. Нет ключа — пусто: старые версии плана. Список целиком — в каждой версии: блок, которого не коснулся ход, бэкенд переносит из прошлой версии (⏳ Q69).\n"
+            description="Спецблоки, которых коснулся план (AG-0036, D74): `in_plan` — у блока есть шаги (`steps[].block_id`), `closed` — блок закрыт по ответам, шагов у него нет. Блока банка здесь нет — «не начат». Каждый `block_id` — не больше одного раза. Нет ключа — пусто: старые версии плана. Список целиком — в каждой версии: блок, которого не коснулся ход, бэкенд переносит из прошлой версии (D90 п. 22).\n"
         ),
     ] = None
 
 
 class Clarification1(BaseModel):
+    model_config = ConfigDict(
+        extra="forbid",
+    )
     question_id: Annotated[
         str,
         Field(
@@ -2624,7 +2729,7 @@ class Clarification1(BaseModel):
         | FollowUpAnswer3
         | None,
         Field(
-            description="Форма зависит от `type` вопроса (architecture §7.4): `single`, `text`, `region` — строка (для `single` — `value` варианта); `multi` — массив `value`; `number` — число; `date` — дата ISO 8601; `period` — `Period`; `fields` — объект по `Question.fields[].key` со значениями `string | null`, «Не знаю» — `null` целиком; `single` с `follow_up` — `FollowUpAnswer`, «Не знаю» — `{status: unknown, period: null}` (AG-0027, D66); `single` с раскрытием `date`, `text`, `month_period` — `FollowUpAnswer` той же формы с ключом `date`, `text` или `period` (AG-0036, D74); `multi` с раскрытием `text` («Другое») — `MultiFollowUpAnswer`. У `multi` исключающий вариант (`QuestionOption.exclusive`) в массив не попадает: «Ничего из этого» — `[]`. **ПДн:** у `fields` значения — ПДн (`x-pii: true`, работодатель): бэкенд пишет их только в поле `facts` вопроса, в `situation.clarifications` — без значения, в логи и в модель не отдаёт (architecture §7.3). В `Turn.input` ответ хранится как есть — это ПДн, хранение и логи ⏳ Q59. У остальных форм ПДн нет. «Не знаю» — `unknown`, если он есть среди вариантов вопроса, иначе `null`; правило одно для всех типов, решает содержимое банка, а не клиент (AG-0014). На практике `unknown` приходит от `single`-вопросов, чьё поле `facts` знает такое значение (`debtor_profile.*`), а `multi` отвечает `null`: в массивах `facts` (`bailiff_work.problems`, `bailiff_work.documents_on_hand`) значения `unknown` нет. «Не знаю» — полноценный ответ: поле `facts` остаётся «неизвестно» (D44) и становится допущением в плане.\n"
+            description="Форма зависит от `type` вопроса (architecture §7.4): `single`, `text`, `region` — строка (для `single` — `value` варианта); `multi` — массив `value`; `number` — число; `date` — дата ISO 8601; `period` — `Period`; `fields` — объект по `Question.fields[].key` со значениями `string | null`, «Не знаю» — `null` целиком; `single` с `follow_up` — `FollowUpAnswer`, «Не знаю» — `{status: unknown, period: null}` (AG-0027, D66); `single` с раскрытием `date`, `text`, `month_period` — `FollowUpAnswer` той же формы с ключом `date`, `text` или `period` (AG-0036, D74); `multi` с раскрытием `text` («Другое») — `MultiFollowUpAnswer`. У `multi` исключающий вариант (`QuestionOption.exclusive`) в массив не попадает: «Ничего из этого» — `[]`. **ПДн:** у `fields` значения — ПДн (`x-pii: true`, работодатель): бэкенд пишет их только в поле `facts` вопроса, в `situation.clarifications` — без значения, в логи и в модель не отдаёт (architecture §7.3). В `Turn.input` ответ хранится как есть — это ПДн: удаляется с делом, в логи не пишется (D90). У остальных форм ПДн нет. «Не знаю» — `unknown`, если он есть среди вариантов вопроса, иначе `null`; правило одно для всех типов, решает содержимое банка, а не клиент (AG-0014). На практике `unknown` приходит от `single`-вопросов, чьё поле `facts` знает такое значение (`debtor_profile.*`), а `multi` отвечает `null`: в массивах `facts` (`bailiff_work.problems`, `bailiff_work.documents_on_hand`) значения `unknown` нет. «Не знаю» — полноценный ответ: поле `facts` остаётся «неизвестно» (D44) и становится допущением в плане.\n"
         ),
     ]
 
@@ -2635,20 +2740,26 @@ class Situation(BaseModel):
 
     """
 
+    model_config = ConfigDict(
+        extra="forbid",
+    )
     clarifications: Annotated[
         list[Clarification1] | None,
         Field(
-            description="Ответы на уточняющие вопросы — их пишет ход с `answers`, клиент не правит. Ответ на вопрос типа `text` — свободный текст, ⏳ Q22. Ответ `fields` (ПДн, AG-0027) пишется без значения — `answer: null`, значение живёт только в поле `facts` вопроса. Валидатор отбрасывает вопрос, чей `question_id` здесь уже есть (architecture §7.7).\n"
+            description="Ответы на уточняющие вопросы — их пишет ход с `answers`, клиент не правит. Ответ на вопрос типа `text` (q7_1) — свободный текст с ПДн: `answer` — `x-pii: true`, в модель уходит только маскированным (D93). Ответ `fields` (ПДн, AG-0027) пишется без значения — `answer: null`, значение живёт только в поле `facts` вопроса. Валидатор отбрасывает вопрос, чей `question_id` здесь уже есть (architecture §7.7).\n"
         ),
     ] = None
 
 
 class Facts(BaseModel):
     """
-    Состояние дела (D5). `null` — «неизвестно»: «не знаю», не заполнено на пройденном шаге анкеты или не применимо (`share` при `kind: fixed`, D47) — сигнал модели, что здесь можно спросить. Отсутствие ключа — «не заполнял»: поля никто не касался, и `PATCH` его не трогает (RFC 7396, D44). Массивы — пустые, если ничего не известно. Поля с `x-pii: true` в модель не уходят (D7); что уходит вместо них — architecture §7.3.
+    Состояние дела (D5). `null` — «неизвестно»: «не знаю», не заполнено на пройденном шаге анкеты или не применимо (`share` при `kind: fixed`, D47) — сигнал модели, что здесь можно спросить. Отсутствие ключа — «не заполнял»: поля никто не касался, и `PATCH` его не трогает (RFC 7396, D44). `null` хранится, а не снимает ключ (D91 п. 4); его допускают поля вне элементов массивов, кроме служебных, поля элементов массивов — нет (D101). Незнакомый ключ — ошибка схемы (D91 п. 7). Массивы — пустые, если ничего не известно. Поля с `x-pii: true` в модель не уходят (D7); что уходит вместо них — architecture §7.3.
 
     """
 
+    model_config = ConfigDict(
+        extra="forbid",
+    )
     schema_version: Literal[1]
     creditor: Annotated[
         Creditor | None,
@@ -2689,7 +2800,7 @@ class Facts(BaseModel):
     blocks: Annotated[
         Blocks | None,
         Field(
-            description="Ответы на вопросы спецблоков (AG-0036, D74) — ветка на блок, ключ — `QuestionBank.blocks[].id`. Пишет ход (`answers` или `block_id`) по `field` вопроса; анкета их не касается, модель ядра их не разбирает. Вопросы, совпавшие с анкетой по тексту и вариантам, пишут в прежние поля (`debtor_profile.wanted`, `debtor_profile.hiding_signs`, `liability.administrative.status`, `liability.administrative.works_served`, `liability.penalty_claimed`), здесь их нет. Значения enum — предложение фронта, подписи — клиента 🔒. ПДн — только свободный текст `debt_calc.errors` (⏳ Q22).\n"
+            description="Ответы на вопросы спецблоков (AG-0036, D74) — ветка на блок, ключ — `QuestionBank.blocks[].id`. Пишет ход (`answers` или `block_id`) по `field` вопроса; анкета их не касается, модель ядра их не разбирает. Вопросы, совпавшие с анкетой по тексту и вариантам, пишут в прежние поля (`debtor_profile.wanted`, `debtor_profile.hiding_signs`, `liability.administrative.status`, `liability.administrative.works_served`, `liability.penalty_claimed`), здесь их нет. Значения enum — предложение фронта, подписи — клиента 🔒. ПДн — только свободный текст `debt_calc.errors` (D93).\n"
         ),
     ] = None
     situation: Annotated[
@@ -2725,7 +2836,7 @@ class Answer(BaseModel):
         | FollowUpAnswer3
         | None,
         Field(
-            description="Форма зависит от `type` вопроса (architecture §7.4): `single`, `text`, `region` — строка (для `single` — `value` варианта); `multi` — массив `value`; `number` — число; `date` — дата ISO 8601; `period` — `Period`; `fields` — объект по `Question.fields[].key` со значениями `string | null`, «Не знаю» — `null` целиком; `single` с `follow_up` — `FollowUpAnswer`, «Не знаю» — `{status: unknown, period: null}` (AG-0027, D66); `single` с раскрытием `date`, `text`, `month_period` — `FollowUpAnswer` той же формы с ключом `date`, `text` или `period` (AG-0036, D74); `multi` с раскрытием `text` («Другое») — `MultiFollowUpAnswer`. У `multi` исключающий вариант (`QuestionOption.exclusive`) в массив не попадает: «Ничего из этого» — `[]`. **ПДн:** у `fields` значения — ПДн (`x-pii: true`, работодатель): бэкенд пишет их только в поле `facts` вопроса, в `situation.clarifications` — без значения, в логи и в модель не отдаёт (architecture §7.3). В `Turn.input` ответ хранится как есть — это ПДн, хранение и логи ⏳ Q59. У остальных форм ПДн нет. «Не знаю» — `unknown`, если он есть среди вариантов вопроса, иначе `null`; правило одно для всех типов, решает содержимое банка, а не клиент (AG-0014). На практике `unknown` приходит от `single`-вопросов, чьё поле `facts` знает такое значение (`debtor_profile.*`), а `multi` отвечает `null`: в массивах `facts` (`bailiff_work.problems`, `bailiff_work.documents_on_hand`) значения `unknown` нет. «Не знаю» — полноценный ответ: поле `facts` остаётся «неизвестно» (D44) и становится допущением в плане.\n"
+            description="Форма зависит от `type` вопроса (architecture §7.4): `single`, `text`, `region` — строка (для `single` — `value` варианта); `multi` — массив `value`; `number` — число; `date` — дата ISO 8601; `period` — `Period`; `fields` — объект по `Question.fields[].key` со значениями `string | null`, «Не знаю» — `null` целиком; `single` с `follow_up` — `FollowUpAnswer`, «Не знаю» — `{status: unknown, period: null}` (AG-0027, D66); `single` с раскрытием `date`, `text`, `month_period` — `FollowUpAnswer` той же формы с ключом `date`, `text` или `period` (AG-0036, D74); `multi` с раскрытием `text` («Другое») — `MultiFollowUpAnswer`. У `multi` исключающий вариант (`QuestionOption.exclusive`) в массив не попадает: «Ничего из этого» — `[]`. **ПДн:** у `fields` значения — ПДн (`x-pii: true`, работодатель): бэкенд пишет их только в поле `facts` вопроса, в `situation.clarifications` — без значения, в логи и в модель не отдаёт (architecture §7.3). В `Turn.input` ответ хранится как есть — это ПДн: удаляется с делом, в логи не пишется (D90). У остальных форм ПДн нет. «Не знаю» — `unknown`, если он есть среди вариантов вопроса, иначе `null`; правило одно для всех типов, решает содержимое банка, а не клиент (AG-0014). На практике `unknown` приходит от `single`-вопросов, чьё поле `facts` знает такое значение (`debtor_profile.*`), а `multi` отвечает `null`: в массивах `facts` (`bailiff_work.problems`, `bailiff_work.documents_on_hand`) значения `unknown` нет. «Не знаю» — полноценный ответ: поле `facts` остаётся «неизвестно» (D44) и становится допущением в плане.\n"
         ),
     ]
 
@@ -2770,7 +2881,7 @@ class ModelReadyResult(BaseModel):
     gist: Annotated[
         str | None,
         Field(
-            description="Суть хода без имён, ≤ 80 символов — строка ленты и S10 (AG-0033, D72). Свободный текст модели (запрет 3): в .docx не попадает. Проверку на ПДн делает бэкенд; не прошла — `null`, повторно модель не зовём. По правилу имён нет, но гарантии нет (⏳ Q22) — в модель и prod-логи не уходит.\n",
+            description="Суть хода без имён, ≤ 80 символов — строка ленты и S10 (AG-0033, D72). Свободный текст модели (запрет 3): в .docx не попадает. Проверку на ПДн делает бэкенд; не прошла — `null`, повторно модель не зовём. По правилу имён нет, но гарантии нет (проверка — D93) — в модель и prod-логи не уходит.\n",
             max_length=80,
         ),
     ]
@@ -2802,7 +2913,7 @@ class ReadyResult(BaseModel):
     gist: Annotated[
         str | None,
         Field(
-            description="Суть хода без имён, ≤ 80 символов — строка ленты и S10 (AG-0033, D72). Свободный текст модели (запрет 3): в .docx не попадает. Проверку на ПДн делает бэкенд; не прошла — `null`, повторно модель не зовём. По правилу имён нет, но гарантии нет (⏳ Q22) — в модель и prod-логи не уходит.\n",
+            description="Суть хода без имён, ≤ 80 символов — строка ленты и S10 (AG-0033, D72). Свободный текст модели (запрет 3): в .docx не попадает. Проверку на ПДн делает бэкенд; не прошла — `null`, повторно модель не зовём. По правилу имён нет, но гарантии нет (проверка — D93) — в модель и prod-логи не уходит.\n",
             max_length=80,
         ),
     ]
@@ -2866,7 +2977,7 @@ class Schema(BaseModel):
     message: Annotated[
         str,
         Field(
-            description="Ситуация своими словами (⏳ Q22). В `facts` не пишется: живёт в `Turn.input` до итога разбора или TTL (D72). Поле S5 — не больше 2000 символов и не меньше 40 без пробелов по краям; запас до 2200 — строки отмеченных чипсов, которые клиент дописывает нумерованным списком (D49).\n",
+            description="Ситуация своими словами — свободный текст с ПДн: в модель уходит маскированным (D93). В `facts` не пишется: живёт в `Turn.input` до итога разбора или TTL (D72). Поле S5 — не больше 2000 символов и не меньше 40 без пробелов по краям; запас до 2200 — строки отмеченных чипсов, которые клиент дописывает нумерованным списком (D49).\n",
             max_length=2200,
             min_length=40,
         ),

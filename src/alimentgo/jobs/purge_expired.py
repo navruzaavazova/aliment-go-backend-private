@@ -1,11 +1,13 @@
-"""Очистка по срокам: ключи идемпотентности, коды, ссылки, сессии, окна лимитов; уничтожение аккаунтов.
+"""Очистка по срокам: ключи идемпотентности, коды, ссылки, сессии, окна лимитов; уничтожение дел и аккаунтов.
 
 Расписание (cron / systemd timer) — задача стенда. Каждое правило — своя транзакция: сбой одного не откатывает
 остальные. В лог — только числа.
 
 - неподтверждённый аккаунт — через 7 дней от `created_at` (D90 п. 3, ⏳ Q125); повторная `register` его сдвигает;
-- удалённый — через `DELETED_ACCOUNT_RETENTION_DAYS` от `deleted_at` (⏳ Q66). Физически, со всем связанным: внешние
-  ключи `ON DELETE CASCADE`.
+- удалённый — через `DELETED_ACCOUNT_RETENTION_DAYS` от `deleted_at` (⏳ Q26). Физически, со всем связанным: внешние
+  ключи `ON DELETE CASCADE`, его дела — тоже;
+- удалённое дело — через `DELETED_CASE_RETENTION_DAYS` от `deleted_at` (D101, ⏳ Q26). Его сущности следующих эпиков
+  (ходы, планы, документы, события) уходят с ним по `ON DELETE CASCADE`, файлы — правилом B7.
 
 `python -m alimentgo.jobs.purge_expired`
 """
@@ -18,6 +20,7 @@ from sqlalchemy import Delete, delete
 
 from alimentgo.auth import policy
 from alimentgo.auth.models import DELETED, UNVERIFIED, Account, AuthSession, EmailCode, PasswordReset
+from alimentgo.cases.models import Case
 from alimentgo.core.clock import Clock, utcnow
 from alimentgo.core.config import Settings
 from alimentgo.core.db.session import Database
@@ -29,6 +32,7 @@ from alimentgo.core.rate_limit import RateLimitRow
 
 def _rules(settings: Settings, now: datetime) -> dict[str, Delete]:
     retention = timedelta(days=settings.deleted_account_retention_days)
+    case_retention = timedelta(days=settings.deleted_case_retention_days)
     return {
         # Код с действующей блокировкой остаётся: блокировка живёт на его строке.
         "email_codes": delete(EmailCode).where(
@@ -40,6 +44,7 @@ def _rules(settings: Settings, now: datetime) -> dict[str, Delete]:
         "unverified_accounts": delete(Account).where(
             (Account.status == UNVERIFIED) & (Account.created_at <= now - policy.UNVERIFIED_TTL)
         ),
+        "deleted_cases": delete(Case).where(Case.deleted_at <= now - case_retention),
         "deleted_accounts": delete(Account).where(
             (Account.status == DELETED) & (Account.deleted_at <= now - retention)
         ),

@@ -25,8 +25,9 @@ SmtpSecurity = Literal["starttls", "tls", "none"]
 STANDS: tuple[Environment, ...] = ("dev", "prod")
 LOCAL_BASE_URL = "http://localhost:8000"
 AUTH_HMAC_KEY_MIN_LENGTH = 32
-# Срок уничтожения удалённого аккаунта до ответа ⏳ Q66: вне prod — умолчание, в prod — только явно.
+# Срок уничтожения удалённого аккаунта и дела до ответа ⏳ Q26 (D99, D101): вне prod — умолчание, в prod — только явно.
 DEFAULT_DELETED_ACCOUNT_RETENTION_DAYS = 30
+DEFAULT_DELETED_CASE_RETENTION_DAYS = 30
 
 
 class Settings(BaseSettings):
@@ -77,6 +78,9 @@ class Settings(BaseSettings):
     deleted_account_retention_days: int = Field(
         default=DEFAULT_DELETED_ACCOUNT_RETENTION_DAYS, ge=1, le=365, alias="DELETED_ACCOUNT_RETENTION_DAYS"
     )
+    deleted_case_retention_days: int = Field(
+        default=DEFAULT_DELETED_CASE_RETENTION_DAYS, ge=1, le=365, alias="DELETED_CASE_RETENTION_DAYS"
+    )
 
     @field_validator("min_contract_version")
     @classmethod
@@ -124,10 +128,11 @@ class Settings(BaseSettings):
                 ("SMTP_PASSWORD", self.smtp_password),
             ]
         if self.env == "prod":
-            explicit = "deleted_account_retention_days" in self.model_fields_set
-            required.append(
-                ("DELETED_ACCOUNT_RETENTION_DAYS", self.deleted_account_retention_days if explicit else None)
-            )
+            for field, name in (
+                ("deleted_account_retention_days", "DELETED_ACCOUNT_RETENTION_DAYS"),
+                ("deleted_case_retention_days", "DELETED_CASE_RETENTION_DAYS"),
+            ):
+                required.append((name, getattr(self, field) if field in self.model_fields_set else None))
         missing = [name for name, value in required if value is None]
         if missing:
             raise ValueError(f"в окружении {self.env} обязательны: {', '.join(missing)}")

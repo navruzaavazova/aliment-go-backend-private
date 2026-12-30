@@ -7,6 +7,7 @@ from alembic import context
 from sqlalchemy import create_engine, pool
 
 from alimentgo.auth import models as auth_models  # noqa: F401
+from alimentgo.cases import models as cases_models  # noqa: F401
 from alimentgo.core.db.base import Base
 from alimentgo.core.idempotency import IdempotencyKey  # noqa: F401 — регистрирует таблицы в metadata
 from alimentgo.core.rate_limit import RateLimitRow  # noqa: F401

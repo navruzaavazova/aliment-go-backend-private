@@ -90,19 +90,53 @@ def test_invalid_facts_paths(schema: FactsSchema, facts: dict[str, Any], paths: 
     assert schema.errors(facts) == paths
 
 
-def test_null_allowed_in_every_leaf_but_arrays_and_service_fields(schema: FactsSchema) -> None:
-    """0.4: `null` у листьев полей, в том числе в элементах массивов и у `enum` (D91 п. 4, D101)."""
+ARRAY_ITEM_LEAVES = [
+    "debtor.known_addresses.0.kind",
+    "debtor.known_addresses.0.address",
+    "children.0.full_name",
+    "children.0.birth_date",
+    "property.0.kind",
+    "bailiff_work.refusals.0.about",
+    "bailiff_work.refusals.0.kind",
+    "submissions.0.template_id",
+    "submissions.0.submitted_at",
+    "submissions.0.channel",
+    "submissions.0.response",
+    "situation.clarifications.0.question_id",
+]
+
+
+def full_facts() -> dict[str, Any]:
+    return FactsFactory(SPEC_DIR / "contract").build_all()[0].facts
+
+
+def set_path(facts: dict[str, Any], path: str, value: Any) -> None:
+    *parents, leaf = path.split(".")
+    node: Any = facts
+    for part in parents:
+        node = node[int(part)] if isinstance(node, list) else node[part]
+    node[leaf] = value
+
+
+def test_null_allowed_outside_array_items(schema: FactsSchema) -> None:
+    """0.4: `null` у полей вне элементов массивов, у `enum` тоже (D91 п. 4, D101); массивы и служебные — нет."""
     facts = {
         "schema_version": 1,
-        "debtor": {"full_name": None, "known_addresses": [{"kind": None, "address": None}]},
-        "children": [{"full_name": None, "birth_date": None}],
-        "property": [{"kind": None}],
-        "submissions": [{"template_id": None, "submitted_at": None, "channel": None, "response": None}],
-        "situation": {"clarifications": [{"question_id": None, "answer": None}]},
+        "debtor": {"full_name": None, "birth_date": None},
+        "writ": {"number": None},
     }
     assert schema.errors(facts) == []
     assert schema.errors({"schema_version": None}) == ["schema_version"]
     assert schema.errors({"schema_version": 1, "submissions": [submission(id=None)]}) == ["submissions.0.id"]
+
+
+@pytest.mark.parametrize("path", ARRAY_ITEM_LEAVES)
+def test_null_rejected_in_array_items(schema: FactsSchema, path: str) -> None:
+    """Поля элементов массивов `null` не допускают — как до 0.4 (решение владельца, D101)."""
+    facts = full_facts()
+    assert schema.errors(facts) == []
+    set_path(facts, path, None)
+    assert schema.errors(facts) == [path]
 
 
 def test_post_without_tracking_number_is_valid(schema: FactsSchema) -> None:

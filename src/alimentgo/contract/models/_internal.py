@@ -902,8 +902,8 @@ class KnownAddress(BaseModel):
     model_config = ConfigDict(
         extra="forbid",
     )
-    kind: Literal["mother", "partner", "rental", "other"] | None
-    address: str | None
+    kind: Literal["mother", "partner", "rental", "other"]
+    address: str
 
 
 class Debtor(BaseModel):
@@ -935,8 +935,8 @@ class Child(BaseModel):
     model_config = ConfigDict(
         extra="forbid",
     )
-    full_name: str | None
-    birth_date: date_aliased | None
+    full_name: str
+    birth_date: date_aliased
 
 
 class Writ(BaseModel):
@@ -1015,8 +1015,15 @@ class Refusal(BaseModel):
     model_config = ConfigDict(
         extra="forbid",
     )
-    about: TemplateId | None
-    kind: Literal["unmotivated", "motivated"] | None
+    about: Annotated[
+        str,
+        Field(
+            description="Внутренний id документа каталога — префикс типа и `snake_case` (D18).",
+            examples=["complaint_osp_head"],
+            pattern="^(req|pet|complaint|claim|notice)_[a-z0-9_]+$",
+        ),
+    ]
+    kind: Literal["unmotivated", "motivated"]
     date: date_aliased | None = None
 
 
@@ -1061,15 +1068,22 @@ class Submission1(BaseModel):
             description="Id подачи — ставит сервер (`addSubmission`, `patchCaseFacts` для элементов без `id`); в запросах необязателен, в теле `addSubmission` и `updateSubmission` игнорируется. Нужен для правки и удаления подачи и связи с `SubmissionTrack`. В модель не уходит (AG-0023, D63).\n"
         ),
     ] = None
-    template_id: TemplateId | None
-    submitted_at: date_aliased | None
+    template_id: Annotated[
+        str,
+        Field(
+            description="Внутренний id документа каталога — префикс типа и `snake_case` (D18).",
+            examples=["complaint_osp_head"],
+            pattern="^(req|pet|complaint|claim|notice)_[a-z0-9_]+$",
+        ),
+    ]
+    submitted_at: date_aliased
     delivered_at: Annotated[
         date_aliased | None,
         Field(
             description="Штамп ОСП или вручение почтой — от этой даты отсчёт сроков. Лично — равна `submitted_at`; почтой — `null`, пока письмо не вручено: подача «в пути», срок не идёт (пересмотр D62, D63).\n"
         ),
     ] = None
-    channel: Literal["in_person", "post"] | None
+    channel: Literal["in_person", "post"]
     response: Annotated[
         Literal["none", "refusal", "formal_reply", "certificate", "notice", "fulfilled"]
         | None,
@@ -1880,7 +1894,7 @@ class PropertyItem(BaseModel):
     model_config = ConfigDict(
         extra="forbid",
     )
-    kind: Literal["car", "apartment", "house", "land", "llc_share", "other"] | None
+    kind: Literal["car", "apartment", "house", "land", "llc_share", "other"]
     description: Annotated[
         str | None,
         Field(
@@ -2695,7 +2709,14 @@ class Clarification1(BaseModel):
     model_config = ConfigDict(
         extra="forbid",
     )
-    question_id: QuestionId | None
+    question_id: Annotated[
+        str,
+        Field(
+            description="Id вопроса банка — `q<блок>_<номер>` по нумерации клиента (D18).",
+            examples=["q5_1"],
+            pattern="^q[0-9]+_[0-9]+$",
+        ),
+    ]
     answer: Annotated[
         str
         | float
@@ -2732,7 +2753,7 @@ class Situation(BaseModel):
 
 class Facts(BaseModel):
     """
-    Состояние дела (D5). `null` — «неизвестно»: «не знаю», не заполнено на пройденном шаге анкеты или не применимо (`share` при `kind: fixed`, D47) — сигнал модели, что здесь можно спросить. Отсутствие ключа — «не заполнял»: поля никто не касался, и `PATCH` его не трогает (RFC 7396, D44). `null` хранится, а не снимает ключ (D91 п. 4); незнакомый ключ — ошибка схемы (D91 п. 7). Массивы — пустые, если ничего не известно. Поля с `x-pii: true` в модель не уходят (D7); что уходит вместо них — architecture §7.3.
+    Состояние дела (D5). `null` — «неизвестно»: «не знаю», не заполнено на пройденном шаге анкеты или не применимо (`share` при `kind: fixed`, D47) — сигнал модели, что здесь можно спросить. Отсутствие ключа — «не заполнял»: поля никто не касался, и `PATCH` его не трогает (RFC 7396, D44). `null` хранится, а не снимает ключ (D91 п. 4); его допускают поля вне элементов массивов, кроме служебных, поля элементов массивов — нет (D101). Незнакомый ключ — ошибка схемы (D91 п. 7). Массивы — пустые, если ничего не известно. Поля с `x-pii: true` в модель не уходят (D7); что уходит вместо них — architecture §7.3.
 
     """
 

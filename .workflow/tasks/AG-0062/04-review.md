@@ -11,7 +11,7 @@
 — нет.
 
 ### Важные
-- [ ] **Спека `contract/facts.schema.json`: вернуть без `null` четыре листа элементов массивов** (решение владельца
+- [x] **Спека `contract/facts.schema.json`: вернуть без `null` четыре листа элементов массивов** (решение владельца
   29.12.2026, ответ на вопрос 2 из `03-dev-notes.md`). Сейчас `null` допускают:
   - `properties.submissions.items.properties.template_id` (стр. 1101, `oneOf [TemplateId, null]` → обратно `$ref`);
   - `properties.submissions.items.properties.submitted_at` (стр. 1112, `["string","null"]` → `"string"`);
@@ -35,7 +35,7 @@
 
   Коммит `VERSION` уже есть (`3dc30f4`), правку схемы можно положить отдельным коммитом после него: 0.4 не вышла,
   тега `contract-v0.4` нет. Другие листья элементов массивов — см. «Вопросы владельцу», п. 1.
-- [ ] `src/alimentgo/cases/router.py:40-48` и `src/alimentgo/cases/facts.py:43` — **`500 internal_error`
+- [x] `src/alimentgo/cases/router.py:40-48` и `src/alimentgo/cases/facts.py:43` — **`500 internal_error`
   на клиентском вводе, который проходит схему.** Проверено запросами:
   - `\u0000` в любой строке `facts`, например `{"debtor":{"full_name":"…\u0000…"}}`: JSON и схема его пропускают,
     PostgreSQL JSONB — нет. Итог — `DataError` и `500` у `patchCaseFacts` и `createCase`.
@@ -52,22 +52,22 @@
   Тест на оба случая.
 
 ### Незначительные
-- [ ] Гонки не закреплены тестом. Локально проверил: четыре параллельных `patchCaseFacts` по разным полям — все
+- [x] Гонки не закреплены тестом. Локально проверил: четыре параллельных `patchCaseFacts` по разным полям — все
   четыре изменения на месте; три параллельных `createCase` с одним ключом — одно дело и три `201` с одним `id`.
   Регрессионного теста нет, хотя это главный довод за `FOR UPDATE` и `ON CONFLICT` (`tests/test_cases_api.py`).
   Нужен короткий тест на `asyncio.gather`.
-- [ ] `src/alimentgo/cases/service.py:113` — `maxLength: 60` у `custom_title` проверяет модель кодогена до trim.
+- [x] `src/alimentgo/cases/service.py:113` — `maxLength: 60` у `custom_title` проверяет модель кодогена до trim.
   `"  " + "x"*59` получит `422`, хотя после trim это 59 символов. Пока это граница, а не ошибка, но такое поведение
   стоит записать в `cases.md` §4 или проверять длину после trim.
-- [ ] `src/alimentgo/cases/facts.py:53` — подача с `"id": null` даёт `422 submissions.N.id`. Это по схеме (`id`
+- [x] `src/alimentgo/cases/facts.py:53` — подача с `"id": null` даёт `422 submissions.N.id`. Это по схеме (`id`
   не nullable), но D63 говорит «без `id`», и клиент, который сериализует пустой `id` как `null`, получит ошибку.
   Достаточно строки в followups §41 для `Remote`.
-- [ ] `src/alimentgo/cases/models.py:42` / `migrations/versions/0003_cases.py:41-45` — для `ON DELETE CASCADE`
+- [x] `src/alimentgo/cases/models.py:42` / `migrations/versions/0003_cases.py:41-45` — для `ON DELETE CASCADE`
   по `cases.account_id` нет индекса без условия: частичный `ix_cases_account_id_updated_at … WHERE deleted_at IS NULL`
   не подходит к `DELETE FROM cases WHERE account_id = …`. Уничтожение аккаунта при `purge` пройдёт по таблице
   последовательным сканом. Пока дел мало, это не мешает. Отметить к B12 или добавить обычный индекс
   по `account_id`.
-- [ ] `spec/docs/api/openapi.yaml:665` (`deleteCase.description`) и `:455` (`deleteAccount`) — осталось «⏳ Q66». Срок теперь задаётся настройкой
+- [x] `spec/docs/api/openapi.yaml:665` (`deleteCase.description`) и `:455` (`deleteAccount`) — осталось «⏳ Q66». Срок теперь задаётся настройкой
   (D101 п. 3), а 0.4 ещё не вышла, так что описание можно поправить в этой же версии.
 
 ## Что проверено и ок
